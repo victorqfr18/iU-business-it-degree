@@ -9,6 +9,7 @@ A single-file checklist notebook styled after the iPhone Notes app. No build ste
 - Everything saves to the browser automatically (localStorage). Nothing leaves your device.
 - Undo and redo inside a note, and Undo after deleting a note or clearing checked items.
 - Progress readout ("3 of 8 done") on the note and in the list.
+- Links: paste a web address on its own line and it becomes a link card (site icon, readable title, domain) that opens in a new tab. Web addresses inside normal text become clickable hyperlinks. Backspace before a card selects it, a second Backspace removes it.
 - Light and dark mode follow the system setting.
 - Works on phones: the list and the note slide like the iPhone app.
 

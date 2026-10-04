@@ -130,6 +130,19 @@
   }
   .t-check[data-done]{color:var(--text3)}
   .editor b{font-weight:700} .editor s{text-decoration:line-through}
+  .editor a{color:var(--accent); text-decoration:underline; text-underline-offset:2px; text-decoration-thickness:1px; word-break:break-all; cursor:pointer}
+  .t-link{padding:6px 0; cursor:default}
+  .t-link .card{display:flex; align-items:center; gap:12px; padding:10px 12px; border:.5px solid var(--line); border-radius:12px; background:var(--field); color:var(--text); text-decoration:none; word-break:normal; min-width:0; max-width:520px}
+  .t-link .card:hover{border-color:var(--accent)}
+  .t-link.sel .card{outline:2px solid var(--accent); outline-offset:1px}
+  .t-link .fav{width:22px; height:22px; border-radius:5px; flex:none; display:grid; place-items:center; background:var(--bg); overflow:hidden}
+  .t-link .fav img{width:16px; height:16px; display:none}
+  .t-link .fav svg{display:block; color:var(--text3)}
+  .t-link .fav.ok img{display:block} .t-link .fav.ok svg{display:none}
+  .t-link .lt{min-width:0; flex:1; display:flex; flex-direction:column; gap:1px}
+  .t-link .ln{font-size:15px; font-weight:600; line-height:1.3; white-space:nowrap; overflow:hidden; text-overflow:ellipsis}
+  .t-link .ld{font-size:12px; color:var(--text3); white-space:nowrap; overflow:hidden; text-overflow:ellipsis}
+  .t-link .la{flex:none; color:var(--text3)}
   .editor[data-empty]::before{position:absolute; left:0; top:0; color:var(--text3); pointer-events:none}
   .editor[data-empty="title"]::before{content:"Title"; font-size:26px; font-weight:700; line-height:1.25; top:3px}
   .editor[data-empty="heading"]::before{content:"Heading"; font-size:19px; font-weight:700; top:11px}
@@ -334,7 +347,9 @@
       + '<div class="blk t-check">Press Enter on an empty item to end the list</div>'
       + '<div class="blk t-check">Type <b>[]</b> and a space to start a checklist anywhere</div>'
       + '<div class="blk t-check">Type <b>-</b> and a space for bullets, <b>#</b> for a title</div>'
-      + '<div class="blk t-check">Use <b>Aa</b> for styles, or ' + (isMac ? '⌘B' : 'Ctrl+B') + ' and friends</div>'
+      + '<div class="blk t-check">Use <b>Aa</b> for styles, or ' + (isMac ? '\u2318B' : 'Ctrl+B') + ' and friends</div>'
+      + '<div class="blk t-check">Paste a web address on its own line to get a link card like this one</div>'
+      + '<div class="blk t-link" data-href="https://github.com/victorqfr18/iU-business-it-degree"></div>'
       + '<div class="blk t-body">The ··· menu can uncheck everything, tidy checked items to the bottom, or copy the note as plain text.</div>'
   });
 
@@ -372,6 +387,94 @@
     while ((node = walker.nextNode())) { if (node.length >= rem) { r.setEnd(node, rem); r.deleteContents(); return; } rem -= node.length; }
   }
 
+  /* ---------------- links ---------------- */
+  const URL_RE = /(https?:\/\/[^\s<>"'\u00a0]+|www\.[^\s<>"'\u00a0]+)/gi;
+  function safeHref(raw) {
+    if (!raw) return null;
+    let v = String(raw).trim().replace(/[.,;:!?)\]]+$/, '');
+    if (/^www\./i.test(v)) v = 'https://' + v;
+    try { const u = new URL(v); if (u.protocol === 'http:' || u.protocol === 'https:' || u.protocol === 'mailto:') return u.href; } catch (e) {}
+    return null;
+  }
+  const isUrlOnly = text => { const t = text.trim(); return !/\s/.test(t) && !!safeHref(t) && /^(https?:\/\/|www\.)/i.test(t); };
+  const hostOf = href => { try { return new URL(href).hostname.replace(/^www\./, ''); } catch (e) { return href; } };
+  function linkTitle(href) {
+    try {
+      const u = new URL(href);
+      const segs = u.pathname.split('/').filter(Boolean);
+      let last = segs.length ? segs[segs.length - 1] : '';
+      try { last = decodeURIComponent(last); } catch (e) {}
+      last = last.replace(/\.(html?|php|aspx?|jsp)$/i, '').replace(/[-_+]+/g, ' ').replace(/\s+/g, ' ').trim();
+      if (last.length < 3 || /^\d+$/.test(last)) {
+        const q = u.searchParams.get('q') || u.searchParams.get('title') || u.searchParams.get('v');
+        last = q ? q : (segs.length > 1 ? segs.slice(-2).join(' / ') : '');
+      }
+      if (!last) return hostOf(href);
+      return last.charAt(0).toUpperCase() + last.slice(1);
+    } catch (e) { return href; }
+  }
+  function makeAnchor(href) { const a = document.createElement('a'); a.href = href; a.target = '_blank'; a.rel = 'noopener noreferrer'; return a; }
+  function makeLinkCard(href) {
+    const b = document.createElement('div'); b.className = 'blk t-link'; b.setAttribute('data-href', href); b.setAttribute('contenteditable', 'false'); b.title = href;
+    const a = makeAnchor(href); a.className = 'card';
+    const fav = document.createElement('span'); fav.className = 'fav';
+    const img = document.createElement('img'); img.alt = ''; img.loading = 'lazy'; img.referrerPolicy = 'no-referrer';
+    img.src = 'https://www.google.com/s2/favicons?sz=64&domain=' + encodeURIComponent(hostOf(href));
+    fav.appendChild(img);
+    fav.insertAdjacentHTML('beforeend', '<svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" aria-hidden="true"><circle cx="12" cy="12" r="9"/><path d="M3 12h18M12 3c3 3.5 3 14.5 0 18M12 3c-3 3.5-3 14.5 0 18"/></svg>');
+    const lt = document.createElement('span'); lt.className = 'lt';
+    const ln = document.createElement('span'); ln.className = 'ln'; ln.textContent = linkTitle(href);
+    const ld = document.createElement('span'); ld.className = 'ld'; ld.textContent = hostOf(href);
+    lt.append(ln, ld);
+    const la = document.createElement('span'); la.className = 'la';
+    la.innerHTML = '<svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M7 17L17 7M9 7h8v8"/></svg>';
+    a.append(fav, lt, la); b.appendChild(a);
+    return b;
+  }
+  const isLink = b => !!b && b.nodeType === 1 && b.classList.contains('t-link');
+  /* Wrap every bare URL in the given element in an anchor (skips text already inside a link). */
+  function linkifyIn(root) {
+    const walker = document.createTreeWalker(root, NodeFilter.SHOW_TEXT, { acceptNode: n => (n.parentNode.closest('a') || isLink(n.parentNode.closest('.blk'))) ? NodeFilter.FILTER_REJECT : NodeFilter.FILTER_ACCEPT });
+    const nodes = []; let n; while ((n = walker.nextNode())) { URL_RE.lastIndex = 0; if (URL_RE.test(n.data)) nodes.push(n); } URL_RE.lastIndex = 0;
+    let changed = false;
+    for (const node of nodes) {
+      const parts = node.data.split(URL_RE); if (parts.length < 2) continue;
+      const frag = document.createDocumentFragment();
+      parts.forEach((part, i) => {
+        if (i % 2 === 0) { if (part) frag.appendChild(document.createTextNode(part)); return; }
+        const m = /^(.*?)([.,;:!?)\]]*)$/.exec(part), core = m[1], tail = m[2], href = safeHref(core);
+        if (!href) { frag.appendChild(document.createTextNode(part)); return; }
+        const a = makeAnchor(href); a.textContent = core; frag.appendChild(a); if (tail) frag.appendChild(document.createTextNode(tail));
+      });
+      node.replaceWith(frag); changed = true;
+    }
+    return changed;
+  }
+  /* After a space or line break: turn the word just typed into a link if it is a URL. */
+  function linkifyBeforeCaret(r) {
+    const node = r.startContainer, caretOff = r.startOffset; if (!node || node.nodeType !== 3 || node.parentNode.closest('a')) return false;
+    const text = node.data.slice(0, caretOff);
+    const m = /(https?:\/\/[^\s\u00a0]+|www\.[^\s\u00a0]+)[\s\u00a0]?$/i.exec(text); if (!m) return false;
+    const core = m[1].replace(/[.,;:!?)\]]+$/, ''), href = safeHref(core); if (!href) return false;
+    const start = m.index, end = start + core.length;
+    const wrap = document.createRange(); wrap.setStart(node, start); wrap.setEnd(node, end);
+    const a = makeAnchor(href); wrap.surroundContents(a);
+    const after = a.nextSibling, s = getSelection(), nr = document.createRange();
+    if (after && after.nodeType === 3) nr.setStart(after, Math.max(0, Math.min(after.length, caretOff - end))); else nr.setStartAfter(a);
+    nr.collapse(true); s.removeAllRanges(); s.addRange(nr);
+    return true;
+  }
+  function insertLinkCard(href) {
+    const r = currentRange(); let b = r ? blockOf(r.startContainer) : editor.lastElementChild;
+    const card = makeLinkCard(href);
+    const after = makeBlock('body');
+    if (b && !isLink(b) && isEmpty(b) && b !== editor.firstElementChild) { b.replaceWith(card); }
+    else { (b || editor.lastElementChild).after(card); }
+    card.after(after); placeCaret(after, true); after.scrollIntoView({ block: 'nearest' });
+  }
+  function clearLinkSel() { editor.querySelectorAll('.t-link.sel').forEach(x => x.classList.remove('sel')); }
+  function removeCard(card) { card.remove(); normalize(); pushHistory(); commit(); showToast('Link removed'); }
+
   /* ---------------- sanitize / normalize ---------------- */
   const INLINE = { B: 'b', STRONG: 'b', I: 'i', EM: 'i', U: 'u', S: 's', STRIKE: 's', DEL: 's', BR: 'br' };
   function sanitizeInline(node) {
@@ -379,6 +482,12 @@
       if (c.nodeType === 3) continue;
       if (c.nodeType !== 1) { c.remove(); continue; }
       if (c.id === '__caret') continue;
+      if (c.tagName === 'A') {
+        const href = safeHref(c.getAttribute('href'));
+        if (href) { const a = makeAnchor(href); while (c.firstChild) a.appendChild(c.firstChild); sanitizeInline(a); c.replaceWith(a); }
+        else { sanitizeInline(c); const f = document.createDocumentFragment(); while (c.firstChild) f.appendChild(c.firstChild); c.replaceWith(f); }
+        continue;
+      }
       const tag = INLINE[c.tagName];
       if (tag) {
         if (c.attributes.length === 0 && c.tagName.toLowerCase() === tag) { sanitizeInline(c); continue; }
@@ -398,6 +507,7 @@
     for (const n of [...t.content.childNodes]) {
       if (n.nodeType === 1 && n.tagName === 'DIV') {
         run = null;
+        if (n.classList.contains('t-link')) { const href = safeHref(n.getAttribute('data-href')); if (href) out.appendChild(makeLinkCard(href)); continue; }
         const type = TYPES.find(x => n.classList.contains('t-' + x)) || 'body';
         const b = makeBlock(type); b.textContent = '';
         if (type === 'check' && n.hasAttribute('data-done')) b.setAttribute('data-done', '');
@@ -408,7 +518,7 @@
         run.appendChild(n);
       }
     }
-    for (const b of out.childNodes) { sanitizeInline(b); ensureBr(b); }
+    for (const b of out.childNodes) { if (isLink(b)) continue; sanitizeInline(b); ensureBr(b); }
     if (!out.firstChild) out.appendChild(makeBlock('title'));
     return out;
   }
@@ -447,12 +557,18 @@
     for (const n of [...editor.childNodes]) {
       if (n.nodeType === 1 && n.tagName === 'DIV') {
         run = null;
+        if (n.classList.contains('t-link')) {
+          const href = safeHref(n.getAttribute('data-href'));
+          if (!href) { n.remove(); continue; }
+          if (!n.querySelector('a.card')) n.replaceWith(makeLinkCard(href)); else n.setAttribute('contenteditable', 'false');
+          continue;
+        }
         if (!n.classList.contains('blk')) {
-          const prev = n.previousElementSibling, pt = prev ? typeOf(prev) : 'title';
+          const prev = n.previousElementSibling, pt = prev && !isLink(prev) ? typeOf(prev) : 'title';
           n.className = 'blk t-' + ((pt === 'check' || pt === 'bullet') && !isEmpty(prev) ? pt : 'body');
         }
         splitLines(n);
-        if (n.querySelector(':not(b):not(i):not(u):not(s):not(br):not(#__caret)')) sanitizeInline(n);
+        if (n.querySelector(':not(b):not(i):not(u):not(s):not(a):not(br):not(#__caret)')) sanitizeInline(n);
         if (!n.classList.contains('t-check')) n.removeAttribute('data-done');
         ensureBr(n);
       } else {
@@ -464,6 +580,8 @@
     }
     if (run) { ensureBr(run); splitLines(run); }
     if (!editor.firstChild) editor.appendChild(makeBlock('title'));
+    if (isLink(editor.firstElementChild)) editor.prepend(makeBlock('title'));
+    if (isLink(editor.lastElementChild)) editor.appendChild(makeBlock('body'));
     const first = editor.firstElementChild;
     if (typeOf(first) !== 'title') setType(first, 'title');
     if (marker) {
@@ -510,7 +628,7 @@
 
   /* ---------------- notes CRUD ---------------- */
   const sorted = () => [...state.notes].sort((a, b) => b.updated - a.updated);
-  const textOf = html => { const t = document.createElement('template'); t.innerHTML = html; return [...t.content.children].map(b => b.textContent.trim()); };
+  const textOf = html => { const t = document.createElement('template'); t.innerHTML = html; return [...t.content.children].map(b => b.classList.contains('t-link') ? (b.getAttribute('data-href') || '') : b.textContent.trim()); };
   function titleOf(n) { const lines = textOf(n.html).filter(Boolean); return lines[0] || 'New Note'; }
   function previewOf(n) { const lines = textOf(n.html).filter(Boolean); return lines[1] || 'No additional text'; }
   function progressOf(n) { const t = document.createElement('template'); t.innerHTML = n.html; const all = t.content.querySelectorAll('.t-check').length; const done = t.content.querySelectorAll('.t-check[data-done]').length; return { all, done }; }
@@ -519,7 +637,7 @@
     flush();
     active = n; state.activeId = n ? n.id : null; persist();
     if (n) {
-      editor.textContent = ''; editor.appendChild(sanitizeHTML(n.html)); normalize(); resetHistory();
+      editor.textContent = ''; editor.appendChild(sanitizeHTML(n.html)); linkifyIn(editor); normalize(); resetHistory();
       $('empty').hidden = true; $('scroll').hidden = false; $('tools').hidden = false;
       renderMeta(); $('scroll').scrollTop = 0;
       if (focus) { editor.focus(); placeCaret(editor.firstChild, false); }
@@ -606,7 +724,7 @@
     if (!currentRange() && lastRange) { editor.focus(); const s = getSelection(); s.removeAllRanges(); s.addRange(lastRange); }
     let blocks = selectedBlocks(); if (!blocks.length) return;
     const first = editor.firstElementChild;
-    blocks = blocks.filter(b => b !== first);
+    blocks = blocks.filter(b => b !== first && !isLink(b));
     if (!blocks.length) {
       if (type === 'check' || type === 'bullet') {
         let nb = first.nextElementSibling;
@@ -639,6 +757,8 @@
   function onEnter(e) {
     e.preventDefault();
     const b = currentBlock(); if (!b) return;
+    if (isLink(b)) { const nb = makeBlock('body'); b.after(nb); placeCaret(nb, true); pushHistory(); commit(); return; }
+    const r0 = currentRange(); if (r0 && r0.collapsed) linkifyBeforeCaret(r0);
     const type = typeOf(b);
     if ((type === 'check' || type === 'bullet') && isEmpty(b) && getSelection().isCollapsed) { setType(b, 'body'); pushHistory(); commit(); return; }
     const nb = splitBlock(false);
@@ -653,6 +773,7 @@
     const type = typeOf(b);
     if (type === 'check' || type === 'bullet') { setType(b, 'body'); pushHistory(); commit(); return; }
     const prev = b.previousElementSibling; if (!prev) return;
+    if (isLink(prev)) { if (prev.classList.contains('sel')) { if (isEmpty(b) && b !== editor.firstElementChild) b.remove(); removeCard(prev); } else { clearLinkSel(); prev.classList.add('sel'); } return; }
     mergeInto(prev, b); pushHistory(); commit();
   }
   function onDelete(e) {
@@ -660,7 +781,9 @@
     const r = currentRange(); const b = r && blockOf(r.startContainer); if (!b) return;
     if (textAfter(b, r).length !== 0) return;
     const next = b.nextElementSibling; if (!next) { e.preventDefault(); return; }
-    e.preventDefault(); mergeInto(b, next, true); pushHistory(); commit();
+    e.preventDefault();
+    if (isLink(next)) { if (next.classList.contains('sel')) removeCard(next); else { clearLinkSel(); next.classList.add('sel'); } return; }
+    mergeInto(b, next, true); pushHistory(); commit();
   }
   function mergeInto(a, b, keepCaret) {
     const c = keepCaret ? caretPos() : null;
@@ -701,6 +824,7 @@
   }
   function noteAsText() {
     return [...editor.children].map(b => {
+      if (isLink(b)) return b.getAttribute('data-href');
       const t = b.textContent.replace(/\u200b/g, '').trimEnd(), ty = typeOf(b);
       if (ty === 'check') return (b.hasAttribute('data-done') ? '☑ ' : '☐ ') + t;
       if (ty === 'bullet') return '• ' + t;
@@ -770,7 +894,9 @@
     if (e.isComposing) return;
     normalize();
     const kind = e.inputType || 'x';
+    clearLinkSel();
     if (/^insert/.test(kind)) { const r = currentRange(); const b = r && blockOf(r.startContainer); if (b && b !== editor.firstElementChild && shortcut(b, r)) { pushHistory(); commit(); return; } }
+    if (kind === 'insertText' && /^[ \u00a0]$/.test(e.data || '')) { const r = currentRange(); if (r && r.collapsed) linkifyBeforeCaret(r); }
     pushHistory(/^(insertText|deleteContentBackward|deleteContentForward|insertCompositionText)$/.test(kind) ? kind : '');
     scheduleSave();
   });
@@ -778,8 +904,15 @@
   editor.addEventListener('paste', e => {
     e.preventDefault();
     const text = (e.clipboardData || window.clipboardData).getData('text/plain'); if (!text) return;
+    if (isUrlOnly(text)) { const s = getSelection(); if (s && !s.isCollapsed) document.execCommand('delete'); insertLinkCard(safeHref(text.trim())); normalize(); pushHistory(); commit(); return; }
     const lines = text.replace(/\r\n?/g, '\n').split('\n');
-    insertParagraphs(lines); normalize(); pushHistory(); commit();
+    const before = [...editor.children];
+    insertParagraphs(lines); normalize();
+    const caret = caretPos(), cur = currentBlock();
+    let touched = false;
+    for (const b of editor.children) if (!before.includes(b) || b === cur) { if (!isLink(b) && linkifyIn(b)) touched = true; }
+    if (touched) restoreCaret(caret);
+    pushHistory(); commit();
   });
   editor.addEventListener('drop', e => e.preventDefault());
   editor.addEventListener('pointerdown', e => {
@@ -789,6 +922,12 @@
     e.preventDefault(); toggleDone(b);
   });
   editor.addEventListener('blur', flush);
+  editor.addEventListener('click', e => {
+    const a = e.target.closest && e.target.closest('a'); if (!a || !editor.contains(a) || a.classList.contains('card')) return;
+    e.preventDefault(); window.open(a.href, '_blank', 'noopener');
+  });
+  editor.addEventListener('load', e => { const img = e.target; if (img && img.tagName === 'IMG' && img.closest('.fav') && img.naturalWidth > 0) img.closest('.fav').classList.add('ok'); }, true);
+  editor.addEventListener('pointerdown', e => { if (!e.target.closest('.t-link.sel')) clearLinkSel(); });
   let lastRange = null;
   document.addEventListener('selectionchange', () => { const r = currentRange(); if (r) lastRange = r.cloneRange(); if (!fmtPop.hidden) updateFmtState(); });
 
