@@ -1,7 +1,8 @@
-# Publishes the Notes checklist site (notes-checklist/), the Flashcards app (flashcards/) and the Mock exam (mock-exam/) to GitHub Pages.
+# Publishes the Notes checklist site (notes-checklist/), the Flashcards app (flashcards/), the Mock exam (mock-exam/) and the Gym log (gym/) to GitHub Pages.
 # Notes:      https://victorqfr18.github.io/iU-business-it-degree/
 # Flashcards: https://victorqfr18.github.io/iU-business-it-degree/flashcards/
 # Mock exam:  https://victorqfr18.github.io/iU-business-it-degree/mock-exam/
+# Gym log:    https://victorqfr18.github.io/iU-business-it-degree/gym/
 name: Deploy Notes and Flashcards to GitHub Pages
 
 on:
@@ -11,6 +12,7 @@ on:
       - "notes-checklist/**"
       - "flashcards/**"
       - "mock-exam/**"
+      - "gym/**"
       - ".github/workflows/pages.yml"
   workflow_dispatch:
 
@@ -40,6 +42,8 @@ jobs:
           cp -r notes-checklist/. _site/
           cp -r flashcards _site/flashcards
           cp -r mock-exam _site/mock-exam
+          cp -r gym _site/gym
+          rm -rf _site/gym/tests
       - uses: actions/upload-pages-artifact@v3
         with:
           path: _site
