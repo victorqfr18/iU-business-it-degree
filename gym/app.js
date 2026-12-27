@@ -1,10 +1,11 @@
 import * as L from './logic.js';
 import { open, LINK } from './store.js';
+import * as claude from './claude.js';
 
 const $ = s => document.querySelector(s), main = $('main');
 const esc = v => String(v ?? '').replace(/[&<>"']/g, c => `&#${c.charCodeAt(0)};`);
 const today = () => L.iso(new Date());
-let S = { plan: {}, days: {}, sure: {}, status: 'ok' }, ui = { tab: 'day', date: today(), at: today(), pick: {}, open: null, more: null, setup: false, paste: '', lift: null, add: false, name: '', aims: '', back: '' }, store, held = false;
+let S = { plan: {}, days: {}, sure: {}, status: 'ok' }, ui = { tab: 'day', date: today(), at: today(), pick: {}, open: null, more: null, setup: false, paste: '', lift: null, add: false, name: '', aims: '', back: '', q: '', chat: [], err: '', busy: false, asked: '', got: '' }, store, held = false;
 
 let read = {}, planNow = null, wrong = '';
 // The plan with the targets set by hand, worked out once for each change
@@ -88,7 +89,9 @@ function viewDay() {
 }
 
 /* ---------- moving things in and out ---------- */
-const viewAims = () => { const got = ui.aims.trim() ? L.readTargets(plan(), S.days, ui.aims) : [], good = got.filter(g => !g.bad); return got.length ? `<ul>${got.map(g => `<li class="${g.bad ? 'warn' : ''}">${g.bad ? `${esc(g.line)}: ${g.bad}` : `<b>${esc(plan().sessions[g.k].name)}, ${esc(g.ex.name)}</b> ${esc(L.write(g.sets, g.ex.unit))}`}</li>`).join('')}</ul>${good.length ? `<button class="main" data-do="aims">Save ${good.length} ${good.length === 1 ? 'target' : 'targets'}</button>` : ''}` : ''; };
+// A target that can't be right is never saved: it would be filled in at the gym
+const aimsIn = t => t.trim() ? L.readTargets(plan(), S.days, t).map(g => { if (g.bad) return g; const { prev } = L.target(g.ex, S.days, g.k, L.shift(today(), 1), { variant: L.version(g.ex, S.days, g.k, '9999') }), o = g.sets.map(x => L.odd(g.ex, x.kg, prev)).find(Boolean) ?? ''; return o.startsWith('Is ') ? { line: g.line, bad: o } : { ...g, odd: o }; }) : [];
+const viewAims = () => { const got = aimsIn(ui.aims), good = got.filter(g => !g.bad); return got.length ? `<ul>${got.map(g => `<li class="${g.bad ? 'warn' : ''}">${g.bad ? `${esc(g.line)}: ${esc(g.bad)}` : `<b>${esc(plan().sessions[g.k].name)}, ${esc(g.ex.name)}</b> ${esc(L.write(g.sets, g.ex.unit))}${g.odd ? `<span class="warn">${esc(g.odd)}</span>` : ''}`}</li>`).join('')}</ul>${good.length ? `<button class="main" data-do="aims">Save ${good.length} ${good.length === 1 ? 'target' : 'targets'}</button>` : ''}` : ''; };
 const viewBack = () => {
   if (!ui.back.trim()) return ''; const b = L.readBackup(ui.back); if (b.bad) return `<p class="warn">${esc(b.bad)}</p>`;
   const ds = Object.keys(b.days).sort(), here = ds.filter(d => S.days[d]).length;
@@ -103,6 +106,49 @@ function viewStart() {
 const viewData = () => `<section><h2>${store.local ? 'Your data' : 'Moving it'}</h2>
   <details id="aimbox" class="more"><summary>Paste new targets from Claude</summary><div class="form"><label>One exercise a line, under the session’s name<textarea id="aims" data-in="aims" rows="4" placeholder="Upper B&#10;shoulder press 15 x 10, 10, 10">${esc(ui.aims)}</textarea></label><div id="aimsay">${viewAims()}</div></div></details>
   ${store.local ? `<p class="note">Everything is on this phone only. Save a backup now and then.</p><div class="form"><button data-do="backup">Save a backup</button></div><details id="backbox" class="more"><summary>Put a backup back</summary><div class="form">${backBox}<label>Or choose the file<input type="file" id="file" accept=".json,.txt,application/json,text/plain"></label></div></details>` : `<div class="form"><button data-do="copy" data-what="all">Copy everything for the iPhone app</button></div>`}</section>`;
+
+/* ---------- Claude ---------- */
+const CHAT = 'gym.chat.v1'; let can = null, stop = null, soFar = '';
+const keepChat = () => { ui.chat = ui.chat.slice(-24); while (ui.chat[0]?.role === 'assistant') ui.chat.shift(); try { ui.chat.length ? localStorage.setItem(CHAT, JSON.stringify(ui.chat)) : localStorage.removeItem(CHAT); } catch { /* the chat is only a convenience */ } };
+const rules = () => L.forChat(plan(), S.days, today(), { date: ui.date, k: sessionId() });
+// Claude's words are text, never markup: escaped first, then only bold, bullets and paragraphs
+const prose = t => esc(t).replace(/^#+\s*(.+)$/gm, '**$1**').replace(/\*\*([^*\n]+)\*\*/g, '<b>$1</b>').split(/\n{2,}/).map(p => { const l = p.split('\n'), li = /^\s*(?:[-*•]|\d+[.)])\s+/, out = []; for (const x of l) { if (li.test(x)) { if (!Array.isArray(out.at(-1))) out.push([]); out.at(-1).push(x.replace(li, '')); } else if (x.trim()) out.push(x); } return out.map(x => Array.isArray(x) ? `<ul>${x.map(y => `<li>${y}</li>`).join('')}</ul>` : `<p>${x}</p>`).join(''); }).join('');
+const logOf = m => {
+  const { k: asked, got } = L.readLog(plan(), S.days, L.readAnswer(m.text).log, m.k), w = S.days[m.date]?.work, k = Object.values(w?.ex ?? {}).some(e => L.doneSets(e).length) ? w.plan : asked;
+  return { k, got: got.map(g => { if (g.bad) return g; const { prev } = L.target(g.ex, S.days, k, m.date, { variant: L.version(g.ex, S.days, k, m.date) }), o = g.sets.map(s => L.odd(g.ex, s.kg, prev)).find(Boolean) ?? '', was = L.doneSets(w?.ex?.[g.ex.id]); return o.startsWith('Is ') ? { line: g.line, bad: o } : { ...g, odd: o, was: was.length ? L.write(was, g.ex.unit) : '' }; }) };
+};
+const aimsOf = m => aimsIn(L.readAnswer(m.text).targets);
+const card = (title, items, i, what, saved, label) => { const n = items.filter(g => !g.bad).length; return items.length ? `<div class="card"><b>${esc(title)}</b><ul>${items.map(g => `<li class="${g.bad ? 'warn' : ''}">${g.bad ? `${esc(g.line)}: ${esc(g.bad)}` : `<b>${esc(g.ex.name)}</b> ${esc(L.write(g.sets, g.ex.unit))}${g.note ? `. ${esc(g.note)}` : ''}${g.was && !saved ? `<small>Replaces ${esc(g.was)}</small>` : ''}${g.odd ? `<small class="warn">${esc(g.odd)}</small>` : ''}`}</li>`).join('')}</ul>${saved ? '<p role="status">Saved</p>' : n ? `<button class="main" data-do="${what}" data-i="${i}">${label}</button>` : ''}</div>` : ''; };
+function viewTurn(m, i) {
+  if (m.role === 'user') return `<div class="me">${esc(m.text).replace(/\n/g, '<br>')}</div>`;
+  const a = L.readAnswer(m.text), aims = aimsOf(m), names = [...new Set(aims.filter(g => !g.bad).map(g => plan().sessions[g.k].name))], log = a.log ? logOf(m) : null;
+  return `<div class="it">${prose(a.say)}${m.cut ? '<p class="note">The answer stopped here.</p>' : ''}${card(`New targets${names.length ? ` for ${names.join(' and ')}` : ''}`, aims.map(g => names.length > 1 && !g.bad ? { ...g, note: plan().sessions[g.k].name } : g), i, 'takeaims', m.saved?.aims, 'Save these targets')}${log ? card(`${plan().sessions[log.k].name}, ${L.show(m.date)}`, log.got, i, 'takelog', m.saved?.log, 'Save these sets') : ''}</div>`;
+}
+const START = ['How did my last session go?', 'Set the targets for my next session', 'Am I on track for my goal weight?'];
+function viewAsk() {
+  const cost = ui.chat.reduce((n, m) => n + (m.cost ?? 0), 0);
+  return `<section class="head chat"><h1>Claude</h1>${ui.chat.length ? ui.chat.map(viewTurn).join('') : `<p class="note">Claude sees your plan and the last four weeks. Nothing changes in your log until you save it.</p>${can && !ui.busy ? `<div class="starts">${START.map(q => `<button data-do="ask" data-q="${q}">${q}</button>`).join('')}</div>` : ''}`}
+  ${ui.busy ? `<div class="it" id="now">${prose(L.readAnswer(soFar).say) || '<p class="note">Thinking…</p>'}</div>` : ''}<p class="warn" id="err" role="alert" ${ui.err ? '' : 'hidden'}>${esc(ui.err)}</p>
+  <div class="form"><label>${ui.chat.length ? 'Your reply' : 'Your question'}<textarea id="q" data-in="q" rows="3" placeholder="Or tell it what you did today">${esc(ui.q)}</textarea></label>
+  ${ui.busy ? '<button data-do="halt">Stop</button>' : can === null ? '<button disabled>Connecting to Claude…</button>' : can ? '<button class="main" data-do="ask">Ask</button>' : `<a class="main" id="out" href="https://claude.ai/new" target="_blank" rel="noopener" data-do="out">Copy it and open Claude</a><p class="note">Your question is copied with your log. Paste it in Claude, then bring the answer back here.</p><label>Claude’s answer<textarea id="got" data-in="got" rows="3">${esc(ui.got)}</textarea></label><button data-do="bring">Add the answer</button>`}
+  ${ui.chat.length && !ui.busy ? '<button data-do="fresh">New chat</button>' : ''}</div>${cost ? `<p class="note">This chat has cost about $${cost.toFixed(2)}.</p>` : ''}</section>${claude.keyed ? viewKey() : ''}`;
+}
+const viewKey = () => can ? `<section><details class="more" id="keybox"><summary>Your API key</summary><div class="form"><p class="note">Saved on this phone only. It isn’t in your backups.</p><button data-do="unkey">Remove the key</button></div></details></section>`
+  : `<section><details class="more" id="keybox"><summary>Get answers right here instead</summary><div class="form"><p>This needs an API key from <a href="https://platform.claude.com/settings/keys" target="_blank" rel="noopener">Claude Console</a>. It’s paid by use, separately from your Claude plan: a question costs a few cents. Set a monthly spend limit there first.</p><label>API key<input id="key" type="password" autocomplete="off" autocapitalize="off" spellcheck="false" placeholder="sk-ant-…"></label><p class="note">It’s saved on this phone only and sent only to Claude. It isn’t in your backups.</p><button data-do="key">Save the key</button></div></details></section>`;
+async function ask(q) {
+  if (!q || ui.busy || !can) return;
+  const m = { date: ui.date, k: sessionId() }, ctl = stop = new AbortController(); ui.chat.push({ role: 'user', text: q }); Object.assign(ui, { q: '', err: '', busy: true }); soFar = ''; document.activeElement?.blur(); draw(); $('#now').scrollIntoView({ block: 'center' });
+  const mine = () => stop === ctl;
+  try {
+    const a = await claude.ask(rules(), ui.chat.map(({ role, text }) => ({ role, content: text })), { signal: ctl.signal, onText: t => { if (!mine()) return; soFar = t; const e = $('#now'); if (e) e.innerHTML = prose(L.readAnswer(t).say) || '<p class="note">Thinking…</p>'; } });
+    if (mine()) ui.chat.push({ role: 'assistant', text: a.text, cut: a.cut, cost: a.cost, ...m });
+  } catch (e) {
+    if (!mine()) return;
+    if (!e.lost && soFar.trim()) ui.chat.push({ role: 'assistant', text: soFar, cut: true, ...m }); else { ui.chat.pop(); ui.q = q; }   // the question goes back in the box
+    ui.err = e.say ?? 'Something went wrong. Your question is still here.'; if (e.off) can = '';
+  }
+  if (mine()) { stop = null; ui.busy = false; soFar = ''; keepChat(); if (ui.tab === 'ask') { draw(); [...document.querySelectorAll('.me')].at(-1)?.scrollIntoView({ block: 'start' }); } }
+}
 
 /* ---------- history ---------- */
 function weeksOf() {
@@ -156,7 +202,7 @@ function draw() {
   $('#date').textContent = ui.date === today() ? `Today, ${L.show(ui.date, L.DM)}` : L.show(ui.date); $('#fwd').disabled = ui.date >= today();
   const kg = $('#kg'); if (document.activeElement !== kg) kg.value = D().kg ?? ''; $('#kgsay').textContent = weighSay();
   const f = document.activeElement?.id, sel = [document.activeElement?.selectionStart, document.activeElement?.selectionEnd], y = scrollY, shown = [...document.querySelectorAll('details.hist[open] b')].map(b => b.closest('section').querySelector('h2').textContent + b.textContent);
-  main.innerHTML = ui.tab === 'day' ? viewDay() : viewHistory();
+  main.innerHTML = ui.tab === 'day' ? viewDay() : ui.tab === 'ask' ? viewAsk() : viewHistory();
   for (const b of document.querySelectorAll('details.hist b')) if (shown.includes(b.closest('section').querySelector('h2').textContent + b.textContent)) b.closest('details').open = true;
   scrollTo(0, y);
   const e = f && document.getElementById(f); if (e && main.contains(e)) { e.focus({ preventScroll: true }); try { if (sel[0] != null) e.setSelectionRange(...sel); } catch { /* not a text field */ } }
@@ -189,6 +235,8 @@ function saveSets(id, sets, extra = {}) {
 const go = (d, tab) => { ui.date = d > today() ? today() : d; Object.assign(ui, { open: null, more: null, setup: false, paste: '', add: false, name: '' }); if (tab) ui.tab = tab; draw(); scrollTo(0, 0); };
 const flash = (b, t) => { const was = b.textContent; b.textContent = t; setTimeout(() => { if (b.isConnected) b.textContent = was; }, 2500); };
 // A new exercise needs its name in the log before anything can be looked up by its id
+const saveAims = good => { const t = {}; for (const g of good) (t[g.k] ??= {})[g.ex.id] = { from: today(), sets: g.sets.map(s => ({ kg: s.kg ?? null, r: s.r })), why: 'Agreed with Claude.' }; store.save('plan/targets', t); };
+const saveRead = got => { for (const g of got) { if (g.ex.extra) begin(g.ex); saveSets(g.ex.id, g.sets.map(s => ({ ...s, done: true })), { ...(g.ex.extra ? { name: g.ex.name } : {}), ...(g.note ? { note: g.note } : {}) }); } };
 const begin = ex => save({ work: { plan: sessionId(), ex: { [ex.id]: { name: ex.name } } } });
 let tapped = 0, lastTap = '';
 const DO = {
@@ -214,16 +262,35 @@ const DO = {
     Object.assign(ui, { open: ex.id, more: null, add: false, name: '' }); draw(); $('.open')?.scrollIntoView({ block: 'center' });
   },
   dropex: b => { save({ work: { ex: { [b.dataset.id]: null } } }); ui.open = ui.more = null; draw(); },
-  paste: () => { const read = readAll(), got = read.filter(g => !g.bad); for (const g of got) { if (g.ex.extra) begin(g.ex); saveSets(g.ex.id, g.sets.map(s => ({ ...s, done: true })), { ...(g.ex.extra ? { name: g.ex.name } : {}), ...(g.note ? { note: g.note } : {}) }); } ui.paste = read.filter(g => g.bad).map(g => g.line).join('\n'); ui.setup = !!ui.paste; draw(); scrollTo(0, 0); },
-  aims: () => { const t = {}; for (const g of L.readTargets(plan(), S.days, ui.aims).filter(g => !g.bad)) (t[g.k] ??= {})[g.ex.id] = { from: today(), sets: g.sets.map(s => ({ kg: s.kg ?? null, r: s.r })), why: 'Agreed with Claude.' }; store.save('plan/targets', t); ui.aims = L.readTargets(plan(), S.days, ui.aims).filter(g => g.bad).map(g => g.line).join('\n'); draw(); const b = $('#aimbox'); b.open = true; if (!ui.aims) $('#aimsay').innerHTML = '<p role="status">Saved. They’re filled in the next time you do them.</p>'; },
+  paste: () => { const read = readAll(); saveRead(read.filter(g => !g.bad)); ui.paste = read.filter(g => g.bad).map(g => g.line).join('\n'); ui.setup = !!ui.paste; draw(); scrollTo(0, 0); },
+  aims: () => { saveAims(aimsIn(ui.aims).filter(g => !g.bad)); ui.aims = aimsIn(ui.aims).filter(g => g.bad).map(g => g.line).join('\n'); draw(); const b = $('#aimbox'); b.open = true; if (!ui.aims) $('#aimsay').innerHTML = '<p role="status">Saved. They’re filled in the next time you do them.</p>'; },
   restore: () => { const b = L.readBackup(ui.back); if (b.bad) return; store.restore(b); ui.back = ''; ui.tab = 'day'; go(today()); },
   backup: async b => {
     const name = `gym-log-${today()}.json`, t = L.backup(S), file = new File([t], name, { type: 'application/json' });
     if (navigator.canShare?.({ files: [file] })) { try { await navigator.share({ files: [file] }); flash(b, 'Saved'); } catch (e) { if (e.name !== 'AbortError') DO.copy(b); } return; }
     const a = document.createElement('a'); a.href = URL.createObjectURL(file); a.download = name; a.click(); setTimeout(() => URL.revokeObjectURL(a.href), 5000); flash(b, 'Saved');
   },
-  copy: async b => { const w = b.dataset.what, t = w === 'day' ? L.dayText(plan(), S.days, ui.date) + (LINK && `\n\nThe full log: ${LINK}`) : w === 'brief' ? `${L.brief(plan(), S.days, today())}\n\n${LINK ? `The full log: ${LINK}` : 'If we agree on new targets, write them one exercise a line under the session’s name, like “Seated row 50 x 10, 10, 10”, so I can paste them into my log.'}` : L.backup(S); try { await navigator.clipboard.writeText(t); flash(b, 'Copied'); } catch { const a = document.createElement('textarea'); a.value = t; a.rows = 8; a.readOnly = true; a.setAttribute('aria-label', 'Text to copy'); b.after(a); a.focus(); a.select(); flash(b, 'Copy it from here'); } },
+  copy: async (b, own) => { const w = b.dataset.what, t = own ?? (w === 'day' ? L.dayText(plan(), S.days, ui.date) + (LINK && `\n\nThe full log: ${LINK}`) : w === 'brief' ? `${L.brief(plan(), S.days, today())}\n\n${LINK ? `The full log: ${LINK}` : 'If we agree on new targets, write them one exercise a line under the session’s name, like “Seated row 50 x 10, 10, 10”, so I can paste them into my log.'}` : L.backup(S)); try { await navigator.clipboard.writeText(t); flash(b, 'Copied'); } catch { const a = document.createElement('textarea'); a.value = t; a.rows = 8; a.readOnly = true; a.setAttribute('aria-label', 'Text to copy'); b.after(a); a.focus(); a.select(); flash(b, 'Copy it from here'); } },
 };
+Object.assign(DO, {
+  ask: b => ask(b.dataset.q ?? ui.q.trim()), halt: () => stop?.abort(),
+  fresh: () => { ui.chat = []; ui.err = ui.asked = ui.got = ''; keepChat(); draw(); scrollTo(0, 0); },
+  takeaims: b => { const m = ui.chat[b.dataset.i], good = aimsOf(m).filter(g => !g.bad); saveAims(good); m.saved = { ...m.saved, aims: true }; keepChat(); draw(); },
+  takelog: b => {
+    const m = ui.chat[b.dataset.i], { k, got } = logOf(m); go(m.date); ui.lift = m.date; if (!started()) ui.pick[m.date] = k;
+    saveRead(got.filter(g => !g.bad)); m.saved = { ...m.saved, log: true }; keepChat(); ui.tab = 'day'; draw(); scrollTo(0, 0);
+  },
+  // The link opens Claude by itself; the copy has to start in the same tap
+  out: b => { ui.asked = ui.q.trim() || START[0]; const past = ui.chat.length ? `\n\nOur chat so far\n${ui.chat.map(m => `${m.role === 'user' ? 'Me' : 'You'}: ${m.text}`).join('\n\n')}` : ''; DO.copy(b, `${rules()}${past}\n\nMy question: ${ui.asked}`); },
+  bring: () => {
+    let t = ui.got.trim(); if (!t) { $('#got').focus(); return; }
+    // Copied without its block marks: whatever reads as a target still counts
+    const a = L.readAnswer(t); if (!a.targets && !a.log) { const good = L.readTargets(plan(), S.days, t).filter(g => !g.bad); if (good.length) t += `\n\n\`\`\`targets\n${good.map(g => `${plan().sessions[g.k].name} ${g.ex.name} ${L.write(g.sets, g.ex.unit)}`).join('\n')}\n\`\`\``; }
+    ui.chat.push({ role: 'user', text: ui.asked || ui.q.trim() || 'My question' }, { role: 'assistant', text: t, date: ui.date, k: sessionId() }); ui.got = ui.asked = ui.q = ui.err = ''; keepChat(); draw(); [...document.querySelectorAll('.it')].at(-1).scrollIntoView({ block: 'start' });
+  },
+  key: () => { const k = $('#key').value.trim(); ui.err = claude.setKey(k) ? '' : 'That doesn’t look like a Claude API key. It starts with sk-ant-.'; if (!ui.err) can = 'key'; draw(); scrollTo(0, 0); },
+  unkey: () => { claude.setKey(''); can = ''; draw(); },
+});
 const text = k => e => save({ [k]: e.value }), IN = {
   kg: e => { const n = L.num(e.value); save({ kg: n > 30 && n < 250 ? n : null }); }, tape: e => { const n = L.num(e.value); save({ [e.id]: n > 10 && n < 200 ? n : null }); }, note: text('note'),
   bjj: e => { save({ bjj: { done: e.checked } }); draw(); }, taught: e => save({ bjj: { taught: e.value } }), stuck: e => save({ bjj: { stuck: e.value } }),
@@ -235,7 +302,7 @@ const text = k => e => save({ [k]: e.value }), IN = {
   // Another machine has its own history, so sets not yet done get that machine's target
   v: e => { const id = e.dataset.id, x = pick(id), t = L.target(x.ex, S.days, sessionId(), ui.date, { variant: e.value, count: Math.max(x.count, 1), mode: mode() }); ui.open = id; saveSets(id, x.sets.map((s, i) => s.done ? s : { ...(t.sets[i] ?? t.sets.at(-1)), done: false }), { v: e.value }); draw(); },
   aims: e => { ui.aims = e.value; $('#aimsay').innerHTML = viewAims(); }, back: e => { ui.back = e.value; $('#backsay').innerHTML = viewBack(); },
-  newname: e => { ui.name = e.value; },
+  newname: e => { ui.name = e.value; }, q: e => { ui.q = e.value; }, got: e => { ui.got = e.value; },
   paste: e => { ui.paste = e.value; const got = readAll(); $('#read').innerHTML = viewRead(got, got.filter(g => !g.bad)); },
 };
 document.addEventListener('click', e => { const b = e.target.closest('[data-do]'); if (b && !b.disabled) DO[b.dataset.do](b); });
@@ -247,7 +314,9 @@ addEventListener('resize', () => { if (ui.tab === 'history') chart(); });
 
 /* ---------- start ---------- */
 const start = was => {
-  if (was?.ui) ui = { ...ui, ...was.ui, at: today() };
+  try { ui.chat = JSON.parse(localStorage.getItem(CHAT)) ?? []; } catch { /* no chat kept */ }
+  if (was?.ui) ui = { ...ui, ...was.ui, at: today(), busy: false };
+  claude.ready().then(k => { can = k; if (ui.tab !== 'ask') return; if (typing()) held = true; else draw(); });
   store = open((s, remote) => { S = s; if (!remote) return say(); if (typing()) held = true; else draw(); });
   store.start();
 };

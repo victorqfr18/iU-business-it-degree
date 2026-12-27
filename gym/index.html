@@ -3,7 +3,7 @@
 <head>
 <meta charset="utf-8">
 <title>Gym log</title>
-<meta http-equiv="Content-Security-Policy" content="default-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' data:; base-uri 'none'; form-action 'none'">
+<meta http-equiv="Content-Security-Policy" content="default-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' data:; connect-src 'self' https://api.anthropic.com; base-uri 'none'; form-action 'none'">
 <meta name="robots" content="noindex">
 <meta name="theme-color" content="#ffffff" media="(prefers-color-scheme: light)">
 <meta name="theme-color" content="#141516" media="(prefers-color-scheme: dark)">
@@ -48,7 +48,7 @@ main button{font-weight:600;padding:8px 16px}main button.main{width:100%;backgro
 .form label{display:grid;gap:5px;font-weight:600}.form select,.form input:not([type=checkbox]),.form textarea{width:100%;font-weight:400}textarea{resize:vertical}::placeholder{color:var(--mut);opacity:1}
 .two{display:grid;grid-template-columns:1fr 1fr;gap:12px}
 .form .tick,.tick{display:flex;gap:12px;align-items:center;min-height:44px;cursor:pointer;font-weight:600}input[type=checkbox]{width:26px;height:26px;margin:0;flex:none;accent-color:var(--act)}
-#read ul,#aimsay ul{margin-bottom:12px}#read li,#aimsay li{padding:7px 0;border-bottom:1px solid var(--line);overflow-wrap:anywhere}#read .warn{display:block}
+#read ul,#aimsay ul{margin-bottom:12px}#read li,#aimsay li{padding:7px 0;border-bottom:1px solid var(--line);overflow-wrap:anywhere}#read .warn,#aimsay span.warn{display:block}
 .lifts>li{border-top:1px solid var(--line)}
 main .shut button{display:block;width:100%;border:0;border-radius:0;text-align:left;padding:13px 0;font-weight:400}.shut b{display:block;font-weight:700}.shut span{color:var(--mut)}.shut em{font-style:normal;font-weight:700;color:var(--yes)}
 .full b::after{content:" ✓";color:var(--yes)}
@@ -63,12 +63,15 @@ main .ok{height:56px;padding:0;border-color:var(--act)}.ok svg{width:32px;height
 .hist ol{padding-bottom:12px}.hist li{display:grid;grid-template-columns:70px minmax(0,1fr) 58px;gap:8px;align-items:center}.hist li button{border:0;padding:0;text-align:left;text-decoration:underline;text-underline-offset:3px;font-weight:400;min-height:44px}.hist small{color:var(--mut)}.hist em{font-style:normal;font-size:15px;text-align:right;color:var(--mut)}.hist em.better{color:var(--yes);font-weight:700}
 .bjj li{display:grid;grid-template-columns:70px minmax(0,1fr);gap:8px;align-items:center;border-top:1px solid var(--line);padding:4px 0}.bjj ul,.bjj{margin-top:10px}.bjj button{border:0;padding:0;text-align:left;text-decoration:underline;text-underline-offset:3px;font-weight:400;min-height:44px}.bjj small{display:block;color:var(--mut)}
 .steps{list-style:decimal;padding-left:22px;display:grid;gap:10px;margin-top:18px}main input[type=file]{padding:10px}
+.me{margin:20px 0 0 15%;padding:12px 16px;border-radius:12px;background:var(--act);color:var(--on);overflow-wrap:anywhere}.it{margin-top:18px;overflow-wrap:anywhere}.it>*+*,.it li+li{margin-top:8px}.it>*+.card{margin-top:18px}.it>ul{list-style:disc;padding-left:20px}
+.card{border:1.5px solid var(--act);border-radius:12px;padding:14px 16px 16px}.card ul{margin:6px 0 12px}.card li{padding:7px 0;margin:0!important;border-bottom:1px solid var(--line)}.card small{display:block;font-size:15px;color:var(--mut)}.card small.warn{color:var(--warn)}.card [role=status]{color:var(--yes);font-weight:700}
+.starts{display:grid;gap:10px;margin-top:18px}.starts button{text-align:left}.chat .form{padding-top:22px}.chat #err{margin-top:16px}a{color:inherit;text-underline-offset:3px}a.main{display:grid;place-items:center;min-height:48px;padding:8px 16px;border-radius:8px;background:var(--act);color:var(--on);font-weight:600;text-decoration:none}
 #add{border-top:1px solid var(--line)}
 section>.hist{border-bottom:1px solid var(--line)}section>.hist:last-child{border:0}
 #chart{position:relative;margin-top:10px}#chart svg{width:100%;height:230px;display:block;touch-action:pan-y}#chart text{fill:var(--mut);font-size:13px}.goal{fill:var(--yes);opacity:.16}#chart .gl,#chart .lv{fill:var(--ink);font-weight:700}.gr{stroke:var(--line)}.ln{fill:none;stroke:var(--ink);stroke-width:2}.pt{fill:var(--ink);stroke:var(--bg);stroke-width:2}
 #tip{white-space:nowrap;position:absolute;translate:-50% calc(-100% - 14px);background:var(--ink);color:var(--bg);padding:6px 10px;border-radius:6px;font-size:14px;pointer-events:none}
 nav{position:fixed;inset:auto 0 0;z-index:5;background:var(--bg);border-top:1px solid var(--line);padding-bottom:env(safe-area-inset-bottom)}
-nav div{max-width:600px;margin:auto;display:grid;grid-template-columns:1fr 1fr}
+nav div{max-width:600px;margin:auto;display:grid;grid-template-columns:1fr 1fr 1fr}
 nav button{height:62px;border:0;background:none;font-weight:600;font-size:18px;color:var(--mut)}nav [aria-current=page]{color:var(--ink);font-weight:800}
 @media(max-width:360px){.sets li{grid-template-columns:72px 10px minmax(0,1fr) 60px;gap:6px}.st{grid-template-columns:40px minmax(34px,1fr) 40px}#top small{display:none}}
 @media(prefers-reduced-motion:reduce){*{transition:none!important}}
@@ -79,7 +82,7 @@ nav button{height:62px;border:0;background:none;font-weight:600;font-size:18px;c
 <header id="top" hidden><div><button data-do="go" data-n="-1" aria-label="Day before">‹</button><span id="date"></span><button id="fwd" data-do="go" data-n="1" aria-label="Day after">›</button></div>
 <label><span>Weight<small id="kgsay"></small></span><input id="kg" data-in="kg" inputmode="decimal" autocomplete="off" placeholder="kg"></label></header>
 <main></main>
-<nav aria-label="Pages"><div><button id="rest" data-do="tab" data-tab="day">Today</button><button data-do="tab" data-tab="history">History</button></div></nav>
+<nav aria-label="Pages"><div><button id="rest" data-do="tab" data-tab="day">Today</button><button data-do="tab" data-tab="history">History</button><button data-do="tab" data-tab="ask">Claude</button></div></nav>
 <script type="module" src="app.js"></script>
 </body>
 </html>
