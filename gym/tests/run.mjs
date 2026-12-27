@@ -1,0 +1,28 @@
+// node tests/run.mjs          checks the rules and that the offline version is up to date
+// node tests/run.mjs --stamp  writes the new version into sw.js after a change
+import fs from 'node:fs'; import path from 'node:path'; import crypto from 'node:crypto'; import A from 'node:assert/strict'; import { fileURLToPath } from 'node:url';
+import * as L from '../logic.js';
+const root = path.join(path.dirname(fileURLToPath(import.meta.url)), '..'), file = f => path.join(root, f), sw = fs.readFileSync(file('sw.js'), 'utf8');
+const files = [...sw.match(/FILES = \[(.*?)\]/s)[1].matchAll(/'([^']+)'/g)].map(m => m[1]).filter(f => f !== './');
+const hash = crypto.createHash('sha256'); for (const f of files) hash.update(fs.readFileSync(file(f))); const version = hash.digest('hex').slice(0, 10);
+if (process.argv.includes('--stamp')) { fs.writeFileSync(file('sw.js'), sw.replace(/VERSION = '[^']*'/, `VERSION = '${version}'`)); console.log('version', version); process.exit(); }
+A.equal(sw.match(/VERSION = '([^']*)'/)[1], version, 'The files changed: run node tests/run.mjs --stamp, or phones keep the old version');
+for (const m of fs.readFileSync(file('index.html'), 'utf8').matchAll(/(?:src|href)="([^"#]+)"|url\(([^)]+)\)/g)) A.ok(files.includes(m[1] ?? m[2]), `${m[1] ?? m[2]} isn't kept for offline use`);
+
+// A made-up plan
+const ex = (id, name, o) => ({ id, name, sets: 3, lo: 8, hi: 10, step: 2.5, ...o });
+const plan = { sessions: { a: { name: 'Day one', colour: 'blue', min: 60, cue: '', ex: [ex('bench', 'Bench press'), ex('row', 'Cable row', { pin: true, step: undefined }), ex('plank', 'Plank', { unit: 's', lo: 30, hi: 45 })] }, b: { name: 'Day two', colour: 'red', min: 60, cue: '', ex: [ex('squat', 'Squat'), ex('row', 'Cable row', { pin: true })] } },
+  week: ['a', 'rest', 'b', 'rest', 'rest', 'rest', 'rest'].map(x => ({ do: x })), targets: { goal: [70, 75], weighIns: 4 } };
+const S = (kg, ...r) => r.map(x => ({ kg, r: x, done: true })), days = { '2030-01-07': { date: '2030-01-07', kg: 80, work: { plan: 'a', mode: 'full', ex: { bench: { sets: S(60, 10, 10, 10) }, row: { sets: S(50, 10, 10, 10) } } } } };
+const at = (s, id) => L.target(plan.sessions[s].ex.find(e => e.id === id), days, s, '2030-01-14');
+A.equal(L.mistake(plan), ''); A.equal(L.write(at('a', 'bench').sets), '62.5 × 8, 8, 8'); A.equal(at('a', 'row').sets[0].kg, null, 'the next pin is never guessed'); A.equal(L.upcoming(plan, days, '2030-01-09').id, 'b');
+// Out and back in: the same log
+const back = L.readBackup(`Here it is:\n${L.backup({ plan: { current: plan }, days })}\n`); A.deepEqual(back.days['2030-01-07'].work.ex, days['2030-01-07'].work.ex); A.equal(L.dayText(plan, back.days, '2030-01-07'), L.dayText(plan, days, '2030-01-07'));
+for (const t of ['', 'hello', '{"a":1}', L.backup({ plan: { current: plan }, days }).slice(0, -40), L.backup({ plan: { current: { ...plan, week: [] } }, days })]) A.ok(L.readBackup(t).bad, t.slice(0, 30));
+const nasty = L.readBackup(JSON.stringify({ trainingLog: 1, plan: { current: plan }, days: { '2030-01-08': { kg: '"><img src=x>', work: { plan: 'a', ex: { bench: { sets: [{ kg: '"><b>', r: 'x', done: 1 }] }, '"><b>': { sets: [] } } } }, 'x"': {}, '2030-01-09': { work: { plan: 'zz', ex: {} } } } }));
+A.deepEqual(Object.keys(nasty.days), ['2030-01-08']); A.equal(nasty.days['2030-01-08'].kg, null); A.deepEqual(nasty.days['2030-01-08'].work.ex, { bench: { sets: [{ kg: null, r: 0, done: true }] } });
+// Targets from a chat
+const T = t => L.readTargets(plan, days, t).map(g => g.bad ? 'bad' : `${g.k} ${g.ex.id} ${L.write(g.sets, g.ex.unit)}`);
+A.deepEqual(T('**Day one**\n- Bench press: 57.5 x 10, 10, 10\n- Cable row 52,5 x 8, 8\n- Plank 40 s, 40 s\n\nDay two: Squat 80 x 8, 8, 8\nCable row 50 x 10'), ['a bench 57.5 × 10, 10, 10', 'a row 52.5 × 8, 8', 'a plank 40 s, 40 s', 'b squat 80 × 8, 8, 8', 'b row 50 × 10']);
+A.deepEqual(T('Squat 80 x 8'), ['b squat 80 × 8']); A.deepEqual(T('Cable row 50 x 10'), ['bad'], 'in two sessions: ask'); A.deepEqual(T('Lunges 20 x 10\nBench press maybe 60'), ['bad', 'bad']);
+console.log('All good');
