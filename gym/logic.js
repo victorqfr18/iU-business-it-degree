@@ -161,6 +161,13 @@ export function odd(ex, kg, prev) {
   const most = ex.pin || ex.extra ? Math.max(was * 1.12, was + 5) : was + ex.step;
   return kg > most + .01 ? `That’s ${round(kg - was, 2)} kg more than last time.${ex.extra ? '' : ` The plan is one ${ex.pin ? 'pin' : `step: ${round(was + ex.step, 2)}`}.`}` : '';
 }
+// Seconds to rest after a set: what you set yourself, then the plan's, then longer for low reps than for high ones
+const goodRest = v => Number.isInteger(v) && v >= 15 && v <= 600;
+export function restFor(ex, own) {
+  if (goodRest(own?.[ex.id])) return own[ex.id]; if (goodRest(ex.rest)) return ex.rest;
+  return ex.unit ? 60 : !(ex.hi > 0) ? 90 : ex.lo <= 6 ? 180 : ex.hi <= 10 ? 150 : ex.hi <= 12 ? 120 : ex.hi <= 15 ? 90 : 60;
+}
+export const mmss = s => `${Math.floor(s / 60)}:${String(Math.floor(s % 60)).padStart(2, '0')}`;
 // Minutes left at your own pace. Until a few sets are in, the plan's pace counts.
 export function minutesLeft(s, total, done, elapsed) {
   const own = s.min / s.ex.reduce((n, e) => n + e.sets, 0), rate = done >= 5 ? Math.min(own * 1.6, Math.max(own * .6, elapsed / done)) : own;
