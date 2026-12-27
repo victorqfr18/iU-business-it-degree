@@ -134,6 +134,7 @@ export function mistake(p) {
 /* ---------- the calendar ---------- */
 export const period = (plan, date, type) => (plan.periods ?? []).find(p => p.type === type && p.from <= date && date <= p.to) ?? null;
 export const order = plan => plan.week.filter(w => plan.sessions[w.do]).map(w => w.do);
+export const didLift = d => Object.values(d?.work?.ex ?? {}).some(e => doneSets(e).length);
 export function lifted(days, before = '9999') {
   return Object.entries(days).filter(([d, x]) => d < before && x?.work?.plan && Object.values(x.work.ex ?? {}).some(e => doneSets(e).length)).map(([date, x]) => ({ date, plan: x.work.plan })).sort((a, b) => a.date < b.date ? 1 : -1);
 }
@@ -243,6 +244,7 @@ export function dayText(plan, days, date) {
     for (const [id, l] of Object.entries(w.ex)) { const x = !s.ex.some(e => e.id === id) && doneSets(l).length && byId(plan, w.plan, id, days); if (x) out.push(`- Extra: ${x.name}${named(l.v)}: ${write(doneSets(l), x.unit)}${l.note ? `. ${l.note}` : ''}`); }
     if (left.length) out.push(`Not done: ${left.join(', ')}`);
   }
+  if (d.off && out.length === 1 + !!d.kg + !!d.waist + !!d.arm && !d.bjj?.done) { const p = plan.week[dow(date)].do; out.push(`Didn’t train${plan.sessions[p] ? ' (a lifting day in the plan)' : p === 'bjj' ? ' (a BJJ day in the plan)' : ''}`); }
   if (d.bjj?.done) out.push(`BJJ${d.bjj.taught ? `. Taught: ${d.bjj.taught}` : ''}${d.bjj.stuck ? `. Struggled with: ${d.bjj.stuck}` : ''}`);
   if (d.note) out.push(d.note);
   return out.join('\n');
@@ -295,6 +297,7 @@ ${Object.values(s)[0].name}
 ${Object.values(s)[0].ex.slice(0, 2).map((e, i) => `${e.name} ${e.unit ? '30, 25' : i ? '40 x 10, then 45 x 8, 8' : '20 x 10, 10, 9'}`).join('\n')}
 \`\`\`
 For sets I tell you I have done, with only the numbers I gave, the same way but starting with \`\`\`log. They are saved on ${show(open.date, { weekday: 'long', day: 'numeric', month: 'long' })}, as ${s[open.k].name} unless you name another session. If a weight or the reps are missing, ask me first.
+For days I tell you I didn't train, a block starting with \`\`\`off, one date a line, like ${date}.
 
 Today is ${show(date, { weekday: 'long', day: 'numeric', month: 'long', year: 'numeric' })}.${s[day] ? '' : ` On the day open in my log there is no lifting planned (${day === 'bjj' ? 'BJJ' : 'rest'}).`}
 
@@ -307,10 +310,11 @@ ${brief(plan, days, date)}`;
 }
 // What Claude wrote, and the blocks in it that can be saved. A block that isn't finished yet is left out of both
 export function readAnswer(text) {
-  const out = { say: '', targets: '', log: '' };
-  out.say = text.replace(/```[ \t]*(targets|log)[ \t]*\n([\s\S]*?)(?:```|$)/gi, (all, k, body) => { if (all.trimEnd().endsWith('```') && all.trim().length > 3 + k.length) out[k.toLowerCase()] += (out[k.toLowerCase()] ? '\n' : '') + body.trim(); return ''; }).replace(/`{1,3}[a-z]*\s*$/i, '').trim();
+  const out = { say: '', targets: '', log: '', off: '' };
+  out.say = text.replace(/```[ \t]*(targets|log|off)[ \t]*\n([\s\S]*?)(?:```|$)/gi, (all, k, body) => { if (all.trimEnd().endsWith('```') && all.trim().length > 3 + k.length) out[k.toLowerCase()] += (out[k.toLowerCase()] ? '\n' : '') + body.trim(); return ''; }).replace(/`{1,3}[a-z]*\s*$/i, '').trim();
   return out;
 }
+export const readOff = (text, days, date) => [...new Set(text.match(/\d{4}-\d\d-\d\d/g) ?? [])].filter(d => iso(day(d)) === d).map(d => d > date ? { d, bad: 'that day hasn’t come yet' } : didLift(days[d]) || days[d]?.bjj?.done ? { d, bad: 'training is logged on that day. Remove it there first' } : { d });
 export function readLog(plan, days, text, k) {
   const lines = text.split('\n').map(l => l.replace(/^[\s*•#-]+|[*]+/g, '').trim()).filter(Boolean), head = Object.entries(plan.sessions).find(([, s]) => lines[0]?.replace(/[:.]$/, '').toLowerCase() === s.name.toLowerCase());
   if (head) k = head[0];

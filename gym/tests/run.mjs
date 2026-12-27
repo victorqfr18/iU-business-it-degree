@@ -27,8 +27,12 @@ A.deepEqual(T('**Day one**\n- Bench press: 57.5 x 10, 10, 10\n- Cable row 52,5 x
 A.deepEqual(T('Squat 80 x 8'), ['b squat 80 × 8']); A.deepEqual(T('Cable row 50 x 10'), ['bad'], 'in two sessions: ask'); A.deepEqual(T('Lunges 20 x 10\nBench press maybe 60'), ['bad', 'bad']);
 // What Claude reads, and what comes back
 const chat = L.forChat(plan, days, '2030-01-14', { date: '2030-01-14', k: 'a' }); for (const t of ['Bench press: 3 sets of 8–10, steps of 2.5 kg', '60 × 10, 10, 10', 'Goal weight: 70 to 75 kg', 'as Day one unless']) A.ok(chat.includes(t), t); A.ok(!/undefined|null|NaN|\[object/.test(chat));
-const ans = L.readAnswer('Good session.\n\n```targets\nDay one\nBench press 62.5 x 8, 8, 8\n```\n```log\nDay two\nSquat 80 x 8, 8, felt easy\n```'); A.deepEqual(ans, { say: 'Good session.', targets: 'Day one\nBench press 62.5 x 8, 8, 8', log: 'Day two\nSquat 80 x 8, 8, felt easy' });
+const ans = L.readAnswer('Good session.\n\n```targets\nDay one\nBench press 62.5 x 8, 8, 8\n```\n```log\nDay two\nSquat 80 x 8, 8, felt easy\n```'); A.deepEqual(ans, { say: 'Good session.', targets: 'Day one\nBench press 62.5 x 8, 8, 8', log: 'Day two\nSquat 80 x 8, 8, felt easy', off: '' });
 const lg = L.readLog(plan, days, ans.log, 'a'); A.equal(lg.k, 'b'); A.equal(L.write(lg.got[0].sets), '80 × 8, 8'); A.equal(lg.got[0].note, 'felt easy');
-for (const t of ['Fine.\n```targets\nDay one\nBench', 'Fine.\n```targ', 'Fine.\n``']) A.deepEqual(L.readAnswer(t), { say: 'Fine.', targets: '', log: '' }, 'a block still being written stays hidden: ' + t);
+for (const t of ['Fine.\n```targets\nDay one\nBench', 'Fine.\n```targ', 'Fine.\n``']) A.deepEqual(L.readAnswer(t), { say: 'Fine.', targets: '', log: '', off: '' }, 'a block still being written stays hidden: ' + t);
 A.deepEqual(L.readTargets(plan, days, chat.match(/```targets\n([\s\S]*?)```/)[1]).map(g => !!g.bad), [false, false], 'the example Claude is shown can be read');
+// Days without training
+const off = { ...days, '2030-01-09': { date: '2030-01-09', off: true }, '2030-01-08': { date: '2030-01-08', off: true, kg: 80 } }; A.match(L.dayText(plan, off, '2030-01-09'), /Didn’t train \(a lifting day in the plan\)/); A.match(L.dayText(plan, off, '2030-01-08'), /80 kg\nDidn’t train$/); A.ok(!L.dayText(plan, { '2030-01-07': { ...days['2030-01-07'], off: true } }, '2030-01-07').includes('Didn’t'));
+A.equal(L.upcoming(plan, off, '2030-01-14').id, 'b', 'a missed day never moves the order on'); A.match(L.brief(plan, off, '2030-01-14'), /Didn’t train/);
+A.deepEqual(L.readOff('2030-01-09\n2030-01-09\n2030-02-31\n2030-01-07\n2030-01-20', days, '2030-01-14').map(x => [x.d, !!x.bad]), [['2030-01-09', false], ['2030-01-07', true], ['2030-01-20', true]]);
 console.log('All good');
