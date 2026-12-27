@@ -35,4 +35,9 @@ A.deepEqual(L.readTargets(plan, days, chat.match(/```targets\n([\s\S]*?)```/)[1]
 const off = { ...days, '2030-01-09': { date: '2030-01-09', off: true }, '2030-01-08': { date: '2030-01-08', off: true, kg: 80 } }; A.match(L.dayText(plan, off, '2030-01-09'), /Didn’t train \(a lifting day in the plan\)/); A.match(L.dayText(plan, off, '2030-01-08'), /80 kg\nDidn’t train$/); A.ok(!L.dayText(plan, { '2030-01-07': { ...days['2030-01-07'], off: true } }, '2030-01-07').includes('Didn’t'));
 A.equal(L.upcoming(plan, off, '2030-01-14').id, 'b', 'a missed day never moves the order on'); A.match(L.brief(plan, off, '2030-01-14'), /Didn’t train/);
 A.deepEqual(L.readOff('2030-01-09\n2030-01-09\n2030-02-31\n2030-01-07\n2030-01-20', days, '2030-01-14').map(x => [x.d, !!x.bad]), [['2030-01-09', false], ['2030-01-07', true], ['2030-01-20', true]]);
+// Another order: what the ids leave out stays behind the one it followed, and junk changes nothing
+const abc = ['a', 'b', 'c', 'd'].map(id => ({ id })), ids = l => l.map(x => x.id).join('');
+for (const [o, want] of [[['b', 'a', 'c', 'd'], 'bacd'], [['d', 'c'], 'abdc'], [['c', 'a'], 'cdab'], [['x', 'b', 'b'], 'abcd'], [[], 'abcd'], [null, 'abcd'], ['ba', 'abcd'], [{ 0: 'b' }, 'abcd']]) A.equal(ids(L.inOrder(abc, o)), want, JSON.stringify(o));
+const two = plan.sessions.a.ex.length > 1 ? 'a' : 'b', turned = plan.sessions[two].ex.map(e => e.id).reverse(); A.deepEqual(L.withOrder(plan, { [two]: turned }).sessions[two].ex.map(e => e.id), turned); A.equal(L.withOrder(plan, undefined), plan);
+A.deepEqual(L.readBackup(L.backup({ plan: { current: plan, order: { a: ['bench'] } }, days: { '2030-01-07': { ...days['2030-01-07'], work: { ...days['2030-01-07'].work, order: { a: ['bench'] } } } } })).days['2030-01-07'].work.order, { a: ['bench'] }, 'a backup keeps the order');
 console.log('All good');

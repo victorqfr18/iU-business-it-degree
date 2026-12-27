@@ -115,6 +115,14 @@ export function stalled(ex, days, session, before, variant) {
 
 // Targets set by hand live in their own document, so changing one never touches the plan. One that makes no sense is ignored.
 const goodSets = l => Array.isArray(l) && l.length > 0 && l.length < 13 && l.every(s => s && s.r > 0 && (s.kg == null || s.kg >= 0));
+// Puts a list in the order of these ids. What the ids leave out stays behind the one it followed
+export function inOrder(list, ids, id = x => x.id) {
+  if (!Array.isArray(ids)) return list;
+  const out = [...new Set(ids)].map(i => list.find(x => id(x) === i)).filter(Boolean);
+  list.forEach((x, n) => { if (!out.includes(x)) out.splice(n ? out.indexOf(list[n - 1]) + 1 : 0, 0, x); });
+  return out;
+}
+export const withOrder = (plan, kept) => kept ? { ...plan, sessions: Object.fromEntries(Object.entries(plan.sessions).map(([k, s]) => [k, { ...s, ex: inOrder(s.ex, kept[k]) }])) } : plan;
 export function withTargets(plan, targets) {
   if (!targets) return plan;
   return { ...plan, sessions: Object.fromEntries(Object.entries(plan.sessions).map(([k, s]) => [k, { ...s, ex: s.ex.map(e => { const t = targets[k]?.[e.id]; return t && goodSets(t.sets) && /^\d{4}-\d\d-\d\d$/.test(t.from) && !(e.next?.from > t.from) ? { ...e, next: t } : e; }) }])) };
@@ -240,7 +248,7 @@ export function dayText(plan, days, date) {
   if (s && Object.values(w.ex ?? {}).some(x => doneSets(x).length)) {
     const ts = Object.values(w.ex).flatMap(x => doneSets(x).map(q => q.t ?? 0)), mins = w.from ? Math.round((Math.max(...ts) - w.from) / 6e4) : 0, left = [];
     out.push(`${s.name}${w.mode && w.mode !== 'full' ? `, ${MODES[w.mode].toLowerCase()}` : ''}${mins > 4 && mins < 240 ? `, ${mins} min` : ''}`);
-    for (const x of s.ex) { const l = w.ex[x.id], sets = doneSets(l); if (sets.length) out.push(`- ${x.name}${named(l.v)}: ${write(sets, x.unit)}${l.note ? `. ${l.note}` : ''}`); else left.push(x.name); }
+    for (const x of inOrder(s.ex, w.order?.[w.plan])) { const l = w.ex[x.id], sets = doneSets(l); if (sets.length) out.push(`- ${x.name}${named(l.v)}: ${write(sets, x.unit)}${l.note ? `. ${l.note}` : ''}`); else left.push(x.name); }
     for (const [id, l] of Object.entries(w.ex)) { const x = !s.ex.some(e => e.id === id) && doneSets(l).length && byId(plan, w.plan, id, days); if (x) out.push(`- Extra: ${x.name}${named(l.v)}: ${write(doneSets(l), x.unit)}${l.note ? `. ${l.note}` : ''}`); }
     if (left.length) out.push(`Not done: ${left.join(', ')}`);
   }
