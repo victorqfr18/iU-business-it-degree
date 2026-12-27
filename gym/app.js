@@ -203,6 +203,7 @@ function weighSay() {
 }
 function say() { $('#say').textContent = SAY[S.status]; $('#say').hidden = !SAY[S.status]; }
 function draw() {
+  if (drag) { held = true; return; }   // never redraw under a finger that is moving an exercise
   say(); for (const b of document.querySelectorAll('nav button')) b.setAttribute('aria-current', b.dataset.tab === ui.tab ? 'page' : 'false');
   const p = plan(), known = p && (S.sure.days || Object.keys(S.days).length || S.status === 'late' || S.status === 'local');
   $('#top').hidden = !known || ui.tab !== 'day';
@@ -257,7 +258,10 @@ main.addEventListener('pointerdown', e => {
 });
 main.addEventListener('pointermove', e => { if (!drag || e.pointerId !== drag.p) return; drag.y = e.clientY; if (!drag.on && Math.abs(drag.y - drag.from) < 5) return; if (!drag.on) { drag.on = true; drag.li.classList.add('held'); } place(); });
 const drop = e => { if (!drag || e.pointerId !== drag.p) return; const { li, ol, was, on } = drag, ids = idsOf(ol); drag = null; held = false; if (on && e.type === 'pointerup' && ids.join() !== was) moved(ids, li.id.slice(2)); draw(); };
-main.addEventListener('pointerup', drop); main.addEventListener('pointercancel', drop);
+for (const t of ['pointerup', 'pointercancel', 'lostpointercapture']) main.addEventListener(t, drop);
+// A call or another app can take the finger away without a word: let go, or the screen would stay still
+const letGo = () => { if (drag) { drag = null; held = false; draw(); } };
+addEventListener('blur', letGo); document.addEventListener('visibilitychange', letGo);
 main.addEventListener('keydown', e => {
   const g = e.target.closest('.grip'), by = { ArrowUp: -1, ArrowDown: 1 }[e.key]; if (!g || !by) return; e.preventDefault();
   const li = g.closest('li'), ids = idsOf(li.parentNode), id = li.id.slice(2), i = ids.indexOf(id), to = i + by; if (to < 0 || to >= ids.length) return;
