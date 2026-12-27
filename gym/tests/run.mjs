@@ -40,4 +40,10 @@ const abc = ['a', 'b', 'c', 'd'].map(id => ({ id })), ids = l => l.map(x => x.id
 for (const [o, want] of [[['b', 'a', 'c', 'd'], 'bacd'], [['d', 'c'], 'abdc'], [['c', 'a'], 'cdab'], [['x', 'b', 'b'], 'abcd'], [[], 'abcd'], [null, 'abcd'], ['ba', 'abcd'], [{ 0: 'b' }, 'abcd']]) A.equal(ids(L.inOrder(abc, o)), want, JSON.stringify(o));
 const two = plan.sessions.a.ex.length > 1 ? 'a' : 'b', turned = plan.sessions[two].ex.map(e => e.id).reverse(); A.deepEqual(L.withOrder(plan, { [two]: turned }).sessions[two].ex.map(e => e.id), turned); A.equal(L.withOrder(plan, undefined), plan);
 A.deepEqual(L.readBackup(L.backup({ plan: { current: plan, order: { a: ['bench'] } }, days: { '2030-01-07': { ...days['2030-01-07'], work: { ...days['2030-01-07'].work, order: { a: ['bench'] } } } } })).days['2030-01-07'].work.order, { a: ['bench'] }, 'a backup keeps the order');
+// Rest: your own time wins, junk is ignored, low reps rest longer than high ones
+const R = (lo, hi, more) => L.restFor({ id: 'x', lo, hi, ...more }, more?.own);
+A.deepEqual([R(6, 10), R(8, 10), R(8, 12), R(10, 15), R(15, 20), R(30, 45, { unit: 's' }), R()], [180, 150, 120, 90, 60, 60, 90]);
+A.equal(R(6, 10, { rest: 200 }), 200); A.equal(R(6, 10, { rest: 200, own: { x: 45 } }), 45);
+for (const x of [0, -15, 9999, '90', null, 90.5, NaN, {}]) A.equal(R(6, 10, { own: { x } }), 180, String(x));
+A.deepEqual([0, 9, 60, 119.9, 600].map(L.mmss), ['0:00', '0:09', '1:00', '1:59', '10:00']);
 console.log('All good');

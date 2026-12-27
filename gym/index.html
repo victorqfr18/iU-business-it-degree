@@ -77,6 +77,8 @@ section>.hist{border-bottom:1px solid var(--line)}section>.hist:last-child{borde
 nav{position:fixed;inset:auto 0 0;z-index:5;background:var(--bg);border-top:1px solid var(--line);padding-bottom:env(safe-area-inset-bottom)}
 nav div{max-width:600px;margin:auto;display:grid;grid-template-columns:1fr 1fr 1fr}
 nav button{height:62px;border:0;background:none;font-weight:600;font-size:18px;color:var(--mut)}nav [aria-current=page]{color:var(--ink);font-weight:800}
+nav::before{content:"";position:absolute;inset:-1px 0 auto;height:4px;background:var(--act);transform-origin:left;transform:scaleX(var(--left,0));transition:transform 1s linear}nav.go #rest{background:var(--act);color:var(--on)}
+.pause{display:flex;justify-content:space-between;align-items:center;gap:12px;font-weight:600}.pause .st{width:170px;grid-template-columns:48px 1fr 48px}.pause output{display:grid;place-items:center;border-block:1.5px solid var(--line);font-weight:700}
 @media(max-width:360px){.sets li{grid-template-columns:72px 10px minmax(0,1fr) 60px;gap:6px}.st{grid-template-columns:40px minmax(34px,1fr) 40px}#top small{display:none}}
 @media(prefers-reduced-motion:reduce){*{transition:none!important}}
 </style>

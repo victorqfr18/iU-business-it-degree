@@ -72,9 +72,10 @@ function viewOpen(x) {
     <button class="ok" data-do="set" data-id="${id}" data-i="${i}" id="t-${id}-${i}" aria-pressed="${!!s.done}" aria-label="Set ${i + 1} done"><svg viewBox="0 0 24 24"><path d="M5 12.5l5 5L19 7"/></svg></button></li>`).join('')}</ol>
   <p class="warn" id="odd" ${oddOf(x) ? '' : 'hidden'}>${esc(oddOf(x))}</p>
   ${!x.full && after(id) ? `<button class="quiet" data-do="later" data-id="${id}">Busy? Do it later</button>` : ''}
-  <details class="more" id="more" data-id="${id}" ${ui.more === id ? 'open' : ''}><summary>${L.versions(ex) && v !== L.USUAL ? `${esc(v)}, sets, note` : L.versions(ex) ? 'Machine, sets, note' : 'Sets, note'}</summary><div class="form">
+  <details class="more" id="more" data-id="${id}" ${ui.more === id ? 'open' : ''}><summary>${L.versions(ex) && v !== L.USUAL ? `${esc(v)}, sets, rest, note` : L.versions(ex) ? 'Machine, sets, rest, note' : 'Sets, rest, note'}</summary><div class="form">
     ${L.versions(ex) ? `<label>Machine<select id="v-${id}" data-in="v" data-id="${id}">${L.versions(ex).map(n => `<option ${n === v ? 'selected' : ''}>${esc(n)}</option>`).join('')}</select></label>` : ''}
     <div class="two"><button data-do="addset" data-id="${id}">Add a set</button><button data-do="dropset" data-id="${id}" ${sets.length < 2 || sets.at(-1).done ? 'disabled' : ''}>Remove a set</button></div>
+    <div class="pause"><span>Rest after a set</span><div class="st"><button data-do="restby" data-id="${id}" data-n="-15" id="rl-${id}" aria-label="15 seconds less">−</button><output id="ro-${id}">${L.mmss(L.restFor(ex, S.plan.rest))}</output><button data-do="restby" data-id="${id}" data-n="15" id="rm-${id}" aria-label="15 seconds more">+</button></div></div>
     ${isExtra(id) && !x.done.length ? `<button data-do="dropex" data-id="${id}">Take this exercise out</button>` : ''}
     <label>Seat, pin, how it felt<input id="n-${id}" data-in="lnote" data-id="${id}" autocomplete="off" value="${esc(e?.note)}"></label></div></details></li>`;
 }
@@ -226,11 +227,37 @@ function live() {
   const c = $('[data-what=day]'); if (c) c.disabled = !L.dayText(plan(), S.days, ui.date).includes('\n');
   const o = $('#odd'), id = o?.closest('.open').id.slice(2); if (o) { const t = oddOf(exercise(exOf(id))); o.textContent = t; o.hidden = !t; }
 }
+/* ---------- rest ---------- */
+// The rest runs from the last set ticked today, so it's still right after leaving the app
+let finished = false, before = null, sound = null, lock = null;
+function resting() {
+  const w = S.days[today()]?.work; let t = 0, id = '';
+  for (const [k, e] of Object.entries(w?.ex ?? {})) for (const s of e?.sets ?? []) if (s.done && s.t > t) { t = s.t; id = k; }
+  if (ui.date === today()) finished = lifting() && all().every(x => !x.count || x.full);
+  const ex = t && plan().sessions[w.plan] && L.byId(plan(), w.plan, id, S.days), gone = (Date.now() - t) / 1000; if (!ex || finished || gone < 0 || gone > 900) return null;
+  const whole = L.restFor(ex, S.plan.rest); return { t, whole, left: whole - gone };
+}
+// A phone only lets a page make a sound after a tap. "Ambient" plays along with your music and is quiet when the phone is on silent
+function wakeSound() { try { if (navigator.audioSession) navigator.audioSession.type = 'ambient'; sound ??= new (window.AudioContext ?? window.webkitAudioContext)(); if (sound.state !== 'running') sound.resume().catch(() => {}); } catch { /* no sound here: the colour still says it */ } }
+function beep() {
+  if (sound?.state !== 'running') return;
+  for (const at of [0, .22]) { const o = sound.createOscillator(), g = sound.createGain(), t = sound.currentTime + at; o.frequency.value = 880; g.gain.setValueAtTime(0, t); g.gain.linearRampToValueAtTime(.5, t + .01); g.gain.setValueAtTime(.5, t + .12); g.gain.linearRampToValueAtTime(0, t + .15); o.connect(g).connect(sound.destination); o.start(t); o.stop(t + .16); }
+}
+// The screen stays on while you rest, and a minute longer. false: the phone said no, so wait for the next tap
+async function stayOn(on) {
+  if (!on) { if (lock?.release) { lock.release().catch(() => {}); lock = null; } return; }
+  if (lock !== null || document.hidden || !navigator.wakeLock) return; lock = 'asking';
+  try { const l = await navigator.wakeLock.request('screen'); lock = l; l.addEventListener('release', () => { if (lock === l) lock = null; }); } catch { lock = false; }
+}
+document.addEventListener('visibilitychange', () => { if (!document.hidden) { if (lock === false) lock = null; if (sound && sound.state !== 'running') sound.resume().catch(() => {}); clock(); } });
 function clock() {
   if (!plan()) return;
-  const t = ui.date === today() ? Math.max(0, ...Object.values(D().work?.ex ?? {}).flatMap(x => (x?.sets ?? []).map(s => s.done && s.t || 0))) : 0, s = Math.floor((Date.now() - t) / 1000);
-  $('#rest').textContent = !t || s > 900 || s < 0 ? 'Today' : `Rest ${Math.floor(s / 60)}:${String(s % 60).padStart(2, '0')}`;
-  const e = main.querySelector('[data-live=status]'); if (e && plan()) { const x = status(all()); if (e.textContent !== x) e.textContent = x; }
+  const r = resting(), nav = document.querySelector('nav'), over = r && r.left <= 0;
+  $('#rest').textContent = !r ? 'Today' : over ? `Go +${L.mmss(-r.left)}` : `Rest ${L.mmss(Math.ceil(r.left))}`;
+  nav.classList.toggle('go', !!over && r.left > -60); nav.style.setProperty('--left', r && !over ? (r.left / r.whole).toFixed(3) : 0);
+  if (over && r.left > -3 && before?.t === r.t && before.left > 0 && !document.hidden) beep();
+  before = r; stayOn(!!r && r.left > -60);
+  const e = main.querySelector('[data-live=status]'); if (e) { const x = status(all()); if (e.textContent !== x) e.textContent = x; }
 }
 setInterval(() => { clock(); if (ui.at !== today()) { if (ui.date === ui.at) ui.date = today(); ui.at = today(); if (!typing()) draw(); } }, 1000);
 const typing = () => !!drag || /^(INPUT|TEXTAREA|SELECT)$/.test(document.activeElement?.tagName) && !/checkbox/.test(document.activeElement.type);
@@ -295,6 +322,8 @@ const DO = {
     saveSets(id, sets);
     if (s.done && sets.every(q => q.done)) { ui.open = ui.more = null; draw(); const o = $('.lifts .open'); (o ?? $('#class')).scrollIntoView({ block: 'center' }); } else draw();
   },
+  // Yours for this exercise from now on, in every session
+  restby: b => { const id = b.dataset.id, v = Math.min(600, Math.max(15, L.restFor(exOf(id), S.plan.rest) + +b.dataset.n)); ui.open = ui.more = id; store.save('plan/rest', { [id]: v }); draw(); },
   addset: b => { const { x, sets } = sheet(b.dataset.id), l = sets.at(-1); sets.push({ kg: l?.kg ?? null, r: l?.r ?? x.ex.lo, done: false }); ui.open = x.ex.id; saveSets(x.ex.id, sets); draw(); },
   dropset: b => { const { x, sets } = sheet(b.dataset.id); sets.pop(); ui.open = x.ex.id; saveSets(x.ex.id, sets); draw(); },
   addex: () => {
@@ -364,7 +393,7 @@ const text = k => e => save({ [k]: e.value }), IN = {
   newname: e => { ui.name = e.value; }, q: e => { ui.q = e.value; }, got: e => { ui.got = e.value; },
   paste: e => { ui.paste = e.value; const got = readAll(); $('#read').innerHTML = viewRead(got, got.filter(g => !g.bad)); },
 };
-document.addEventListener('click', e => { const b = e.target.closest('[data-do]'); if (b && !b.disabled) DO[b.dataset.do](b); });
+document.addEventListener('click', e => { const b = e.target.closest('[data-do]'); if (b && !b.disabled) DO[b.dataset.do](b); if (plan() && resting()) { wakeSound(); if (lock === false) lock = null; } });
 document.addEventListener('input', e => { const f = IN[e.target.dataset.in]; if (f) { f(e.target); live(); } });
 main.addEventListener('toggle', e => { if (e.target.id === 'setup') ui.setup = e.target.open; if (e.target.id === 'add') ui.add = e.target.open; if (e.target.id === 'more') { if (e.target.open) ui.more = ui.open = e.target.dataset.id; else if (ui.more === e.target.dataset.id) ui.more = null; } }, true);
 main.addEventListener('focusin', e => { if (/^[wr]-/.test(e.target.id)) e.target.select(); });
