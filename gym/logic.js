@@ -277,6 +277,46 @@ export function readTargets(plan, days, text) {
   return out;
 }
 
+/* ---------- talking to Claude ---------- */
+export function forChat(plan, days, date, open) {
+  const s = plan.sessions, day = plan.week[dow(open.date)].do, now = (plan.periods ?? []).filter(p => p.to >= date);
+  return `You are the coach inside my gym log. My plan and results are below.
+
+How to answer
+- Lead with the answer. Plain words, short sentences, usually under 120 words. No headings and no tables.
+- Use only what is in the log or what I tell you. If something you need isn't there, say so and don't guess.
+- Weights are in kg. Results on different machines can't be compared. In a deload the sets are fewer on purpose. All sets at the top of the range means one step up. A machine's next pin is only known if it is in the log.
+- If I mention pain, tell me to leave out what hurts, and to see a doctor or physio if it lasts or is sharp. Don't diagnose.
+
+You can't change the log. You can suggest a block, and I tap to save it. Put it at the very end, one exercise a line, with the exercise names exactly as in the plan and the session's name on the first line. Leave out what doesn't change.
+For new targets, when I ask for them or agree to them:
+\`\`\`targets
+${Object.values(s)[0].name}
+${Object.values(s)[0].ex.slice(0, 2).map((e, i) => `${e.name} ${e.unit ? '30, 25' : i ? '40 x 10, then 45 x 8, 8' : '20 x 10, 10, 9'}`).join('\n')}
+\`\`\`
+For sets I tell you I have done, with only the numbers I gave, the same way but starting with \`\`\`log. They are saved on ${show(open.date, { weekday: 'long', day: 'numeric', month: 'long' })}, as ${s[open.k].name} unless you name another session. If a weight or the reps are missing, ask me first.
+
+Today is ${show(date, { weekday: 'long', day: 'numeric', month: 'long', year: 'numeric' })}.${s[day] ? '' : ` On the day open in my log there is no lifting planned (${day === 'bjj' ? 'BJJ' : 'rest'}).`}
+
+My plan
+Week, Monday first: ${plan.week.map(w => s[w.do]?.name ?? (w.do === 'bjj' ? 'BJJ' : 'rest')).join(', ')}.
+Goal weight: ${plan.targets.goal.join(' to ')} kg.${now.length ? ` ${now.map(p => `${p.type[0].toUpperCase() + p.type.slice(1)} from ${show(p.from, DM)} to ${show(p.to, DM)}.`).join(' ')}` : ''}
+${Object.values(s).map(x => `${x.name}${x.min ? `, about ${x.min} min` : ''}${x.cue ? `. ${x.cue}` : ''}\n${x.ex.map(e => `- ${e.name}: ${e.sets} sets of ${e.lo}–${e.hi}${e.unit === 's' ? ' seconds' : ''}${e.per ? ` per ${e.per}` : ''}${e.pin ? ', machine' : e.step ? `, steps of ${e.step} kg` : ''}`).join('\n')}`).join('\n')}
+
+${brief(plan, days, date)}`;
+}
+// What Claude wrote, and the blocks in it that can be saved. A block that isn't finished yet is left out of both
+export function readAnswer(text) {
+  const out = { say: '', targets: '', log: '' };
+  out.say = text.replace(/```[ \t]*(targets|log)[ \t]*\n([\s\S]*?)(?:```|$)/gi, (all, k, body) => { if (all.trimEnd().endsWith('```') && all.trim().length > 3 + k.length) out[k.toLowerCase()] += (out[k.toLowerCase()] ? '\n' : '') + body.trim(); return ''; }).replace(/`{1,3}[a-z]*\s*$/i, '').trim();
+  return out;
+}
+export function readLog(plan, days, text, k) {
+  const lines = text.split('\n').map(l => l.replace(/^[\s*•#-]+|[*]+/g, '').trim()).filter(Boolean), head = Object.entries(plan.sessions).find(([, s]) => lines[0]?.replace(/[:.]$/, '').toLowerCase() === s.name.toLowerCase());
+  if (head) k = head[0];
+  return { k, got: readNotes(plan, k, days, lines.slice(head ? 1 : 0).join('\n')) };
+}
+
 /* ---------- moving the whole log to another place ---------- */
 export const backup = S => JSON.stringify({ trainingLog: 1, plan: S.plan, days: S.days });
 export function readBackup(text) {

@@ -25,4 +25,10 @@ A.deepEqual(Object.keys(nasty.days), ['2030-01-08']); A.equal(nasty.days['2030-0
 const T = t => L.readTargets(plan, days, t).map(g => g.bad ? 'bad' : `${g.k} ${g.ex.id} ${L.write(g.sets, g.ex.unit)}`);
 A.deepEqual(T('**Day one**\n- Bench press: 57.5 x 10, 10, 10\n- Cable row 52,5 x 8, 8\n- Plank 40 s, 40 s\n\nDay two: Squat 80 x 8, 8, 8\nCable row 50 x 10'), ['a bench 57.5 × 10, 10, 10', 'a row 52.5 × 8, 8', 'a plank 40 s, 40 s', 'b squat 80 × 8, 8, 8', 'b row 50 × 10']);
 A.deepEqual(T('Squat 80 x 8'), ['b squat 80 × 8']); A.deepEqual(T('Cable row 50 x 10'), ['bad'], 'in two sessions: ask'); A.deepEqual(T('Lunges 20 x 10\nBench press maybe 60'), ['bad', 'bad']);
+// What Claude reads, and what comes back
+const chat = L.forChat(plan, days, '2030-01-14', { date: '2030-01-14', k: 'a' }); for (const t of ['Bench press: 3 sets of 8–10, steps of 2.5 kg', '60 × 10, 10, 10', 'Goal weight: 70 to 75 kg', 'as Day one unless']) A.ok(chat.includes(t), t); A.ok(!/undefined|null|NaN|\[object/.test(chat));
+const ans = L.readAnswer('Good session.\n\n```targets\nDay one\nBench press 62.5 x 8, 8, 8\n```\n```log\nDay two\nSquat 80 x 8, 8, felt easy\n```'); A.deepEqual(ans, { say: 'Good session.', targets: 'Day one\nBench press 62.5 x 8, 8, 8', log: 'Day two\nSquat 80 x 8, 8, felt easy' });
+const lg = L.readLog(plan, days, ans.log, 'a'); A.equal(lg.k, 'b'); A.equal(L.write(lg.got[0].sets), '80 × 8, 8'); A.equal(lg.got[0].note, 'felt easy');
+for (const t of ['Fine.\n```targets\nDay one\nBench', 'Fine.\n```targ', 'Fine.\n``']) A.deepEqual(L.readAnswer(t), { say: 'Fine.', targets: '', log: '' }, 'a block still being written stays hidden: ' + t);
+A.deepEqual(L.readTargets(plan, days, chat.match(/```targets\n([\s\S]*?)```/)[1]).map(g => !!g.bad), [false, false], 'the example Claude is shown can be read');
 console.log('All good');
