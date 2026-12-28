@@ -19,6 +19,7 @@ export function onColour(hex) {
   const [r, g, b] = [1, 3, 5].map(i => parseInt(hex.slice(i, i + 2), 16) / 255).map(c => c <= .04045 ? c / 12.92 : ((c + .055) / 1.055) ** 2.4), l = .2126 * r + .7152 * g + .0722 * b;
   return 1.05 / (l + .05) >= (l + .05) / .05 ? '#ffffff' : '#000000';
 }
+export function dress(gym) { document.documentElement.dataset.style = gym.style ?? 'clean'; paint(gym.accent); }
 export function paint(accent) { const s = document.documentElement.style; s.setProperty('--act', accent); s.setProperty('--on', onColour(accent)); }
 
 export function toast(say, bad) { const t = $('#say'); t.textContent = say; t.className = bad ? 'bad' : ''; t.hidden = !say; clearTimeout(toast.t); if (say) toast.t = setTimeout(() => { t.hidden = true; }, 6000); }

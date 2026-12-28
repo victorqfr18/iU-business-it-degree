@@ -92,8 +92,8 @@ test('what to do next', () => {
   A.equal(onColour('#ffe600'), '#000000'); A.equal(onColour('#1551a4'), '#ffffff');
 });
 
-test('the demo’s plan passes the checks a real one has to', () => {
-  const db = openDb(':memory:'); fill(db); A.equal(planProblem(JSON.parse(db.get('SELECT plan FROM members').plan), db.all('SELECT id FROM machines').map(m => 'm' + m.id), 2), '');
+test('the demo’s plans pass the checks a real one has to', () => {
+  const db = openDb(':memory:'); fill(db); for (const m of db.all('SELECT gym_id, plan, profile FROM members')) A.equal(planProblem(JSON.parse(m.plan), db.all('SELECT id FROM machines WHERE gym_id = ?', m.gym_id).map(x => 'm' + x.id), JSON.parse(m.profile).days), '');
   const p = planFor('m1'), but = f => { const c = structuredClone(p); f(c.sessions[0].exercises[0], c); return planProblem(c, ['m1'], 1); };
   A.equal(planProblem(p, ['m1'], 1), ''); A.match(but(e => { e.machine = 'm9'; }), /doesn't have/); A.match(but(e => { e.sets = 40; }), /out of range/); A.match(but(e => { e.high = 2; }), /out of range/); A.match(planProblem(p, ['m1'], 3), /exactly 3/);
   A.match(cleanProfile({ ...PROFILE, age: 14 }).bad, /16/); A.ok(cleanProfile({ ...PROFILE, goal: 'constructor' }).bad);

@@ -1,13 +1,14 @@
-import { $, esc, caller, paint, onColour, toast, wire } from './ui.js';
+import { drawing } from './art.js';
+import { $, esc, caller, dress, paint, onColour, toast, wire } from './ui.js';
 
 const slug = location.pathname.split('/')[2], call = caller(`/g/${slug}/api/staff/`), main = $('main');
 const KINDS = ['machine', 'cable', 'free weights', 'bench or rack', 'cardio', 'floor area'];
 let S = null, ui = { open: null, queue: [], sending: false };
 
-async function load() { try { S = await call('GET', 'state'); paint(S.gym.accent); } catch (e) { if (e.status !== 401) throw e; S = null; } }
+async function load() { try { S = await call('GET', 'state'); dress(S.gym); } catch (e) { if (e.status !== 401) throw e; S = null; } }
 let timer; function watch() { clearTimeout(timer); if (S?.machines.some(m => m.status === 'reading')) timer = setTimeout(async () => { try { await load(); if (!ui.open && !document.activeElement?.closest('form')) draw(); } catch { /* tried again below */ } watch(); }, 2500); }
 
-const pic = m => m.photo ? `<img src="photo/${m.id}" alt="" loading="lazy">` : `<span class="nophoto" aria-hidden="true">${esc((m.name ?? '?')[0])}</span>`;
+const pic = m => m.photo ? `<img src="photo/${m.id}" alt="" loading="lazy">` : `<span class="nophoto">${drawing(m)}</span>`;
 const SAYS = { reading: 'Claude is looking at it…', draft: 'Check it, then publish', out: 'Out of order', live: '' };
 const item = m => `<li><button data-do="open" data-id="${m.id}"${m.status === 'reading' ? ' disabled' : ''}>${pic(m)}<span><b>${esc(m.name ?? (m.status === 'failed' ? 'Not recognised' : 'New photo'))}</b><small${m.status === 'failed' ? ' class="bad"' : ''}>${esc(m.status === 'failed' ? m.error : SAYS[m.status] || m.muscles.join(', '))}</small></span></button></li>`;
 
@@ -19,7 +20,7 @@ function draw() {
     <label class="pick main">Add photos<input id="photos" type="file" accept="image/*" multiple></label><p class="note" id="queue">${queue()}</p>
     ${wait.length ? `<h2>To check</h2><ul class="kit">${wait.map(item).join('')}</ul>` : ''}<h2>On the floor (${live.length})</h2>${live.length ? `<ul class="kit">${live.map(item).join('')}</ul>` : '<p class="note">Nothing published yet. Members can make a plan once there are three machines.</p>'}</section>
     <section><h2>Invite members</h2><p>${S.members} ${S.members === 1 ? 'member has' : 'members have'} joined. Print this for the front desk: scanning it opens the app with the gym code filled in.</p><div class="poster"><p>${esc(S.gym.name)}</p><img alt="QR code that opens the app" src="data:image/svg+xml,${encodeURIComponent(S.qr)}"><p>Gym code <b>${esc(S.code)}</b></p></div><p class="link">${esc(S.link)}</p><div class="stack"><button data-do="print">Print the poster</button><button data-do="code">Change the gym code</button></div></section>
-    <section><h2>Your look</h2><form data-do="look" class="form"><label>Name<input name="name" maxlength="60" value="${esc(S.gym.name)}" required></label><label>Colour<input name="accent" type="color" value="${esc(S.gym.accent)}"></label><label>Logo<input name="logo" type="file" accept="image/*"><small>Optional. It becomes the icon on members’ phones.</small></label><button class="main">Save</button></form></section>
+    <section><h2>Your look</h2><form data-do="look" class="form"><label>Name<input name="name" maxlength="60" value="${esc(S.gym.name)}" required></label><label>Colour<input name="accent" type="color" value="${esc(S.gym.accent)}"></label><label>Style<select name="style"><option value="clean">Clean: light or dark, like the phone</option><option value="bold"${S.gym.style === 'bold' ? ' selected' : ''}>Bold: always dark, big capitals</option></select></label><label>Logo<input name="logo" type="file" accept="image/*"><small>Optional. It becomes the icon on members’ phones.</small></label><button class="main">Save</button></form></section>
     <section><h2>Claude this month</h2><p>$${S.spent.toFixed(2)} of $${S.budget.toFixed(2)} used.</p></section>`;
 }
 const queue = () => ui.queue.length ? `Sending ${ui.queue.length} ${ui.queue.length === 1 ? 'photo' : 'photos'}. Keep this page open.` : '';
@@ -73,7 +74,7 @@ wire({
   remove: async () => { if (!confirm('Delete this machine? Plans that use it will say it’s gone.')) return; await call('DELETE', 'machines/' + ui.open); await again('Deleted.'); },
   print: () => print(),
   code: async () => { if (!confirm('Posters with the old code stop working. Members who joined stay in. Change it?')) return; await call('POST', 'code'); await again('Changed. Print a new poster.'); },
-  look: async f => { const name = f.name.value.trim(), accent = f.accent.value, logo = f.logo.files[0]; await call('POST', 'look', { name, accent }); await icon(name, accent, logo); $('header span').textContent = name; await again('Saved.'); },
+  look: async f => { const name = f.name.value.trim(), accent = f.accent.value, style = f.elements.style.value, logo = f.logo.files[0]; await call('POST', 'look', { name, accent, style }); await icon(name, accent, logo); $('header span').textContent = name; await again('Saved.'); },
 }, e => { if (e?.status !== 401 || !S) return false; S = null; draw(); return true; });
 main.addEventListener('change', e => { if (e.target.id !== 'photos') return; ui.queue.push(...e.target.files); e.target.value = ''; $('#queue').textContent = queue(); sendAll(); });
 const first = () => { if (S && !S.icon) icon(S.gym.name, S.gym.accent).catch(() => {}); };      // phones want a drawn icon, so the first visit makes one

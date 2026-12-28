@@ -1,5 +1,6 @@
 import * as L from './logic.js';
-import { $, esc, list, caller, paint, toast, wire } from './ui.js';
+import { drawing } from './art.js';
+import { $, esc, list, caller, dress, paint, toast, wire } from './ui.js';
 
 const slug = location.pathname.split('/')[2], call = caller(`/g/${slug}/api/`), KEY = 'gym:' + slug, main = $('main'), nav = $('nav');
 const today = () => L.iso(new Date());
@@ -24,13 +25,13 @@ const flush = () => sending ??= (async () => {
   }
 })().finally(() => { sending = null; });      // not inside: with nothing to send it would run before "sending" is set
 async function load() {
-  try { if (me) await flush(); me = await call('GET', 'me'); ui.offline = false; keep(); paint(me.gym.accent); }
+  try { if (me) await flush(); me = await call('GET', 'me'); ui.offline = false; keep(); dress(me.gym); }
   catch (e) { if (e.status === 401) { me = null; out = {}; try { localStorage.removeItem(KEY); } catch { /* nothing kept */ } } else if (e.status === 0 && me) ui.offline = true; else throw e; }
 }
 let timer; const watch = () => { clearTimeout(timer); if (me?.status === 'making') timer = setTimeout(async () => { try { await load(); } catch { /* tried again below */ } if (me?.status !== 'making') draw(); watch(); }, 2500); };
 
 /* ---------- screens ---------- */
-const machine = id => me.machines.find(m => 'm' + m.id === id), photo = (m, c = '') => m?.photo ? `<img class="${c}" src="photo/${m.id}" alt="" loading="lazy">` : `<span class="nophoto ${c}" aria-hidden="true">${esc((m?.name ?? '?')[0])}</span>`;
+const machine = id => me.machines.find(m => 'm' + m.id === id), photo = (m, c = '') => m?.photo ? `<img class="${c}" src="photo/${m.id}" alt="" loading="lazy">` : `<span class="nophoto ${c}">${drawing(m)}</span>`;
 
 function draw() {
   nav.hidden = !me || !!ui.own || !me.plan && !me.profile;
@@ -70,7 +71,7 @@ function row(s, e) {
 function day() {
   const p = me.plan, at = ui.s ?? L.nextSession(p, logs(), today()), s = p.sessions[at];
   return `<section class="head"><div class="pills" role="group" aria-label="Sessions">${p.sessions.map((x, i) => `<button data-do="session" data-i="${i}" aria-pressed="${i === at}">${esc(x.name)}</button>`).join('')}</div>
-    <h1>${esc(s.name)}</h1>${ui.offline ? '<p class="note">No connection. Your sets are kept on this phone and sent later.</p>' : ''}${me.status === 'failed' ? `<p class="bad">Your new plan wasn’t made, so this is still the old one. ${esc(me.error)}</p>` : ''}
+    <h1>${esc(s.name)}</h1><p class="count">${s.exercises.length} ${s.exercises.length === 1 ? 'exercise' : 'exercises'}, about ${me.profile.minutes} minutes</p>${ui.offline ? '<p class="note">No connection. Your sets are kept on this phone and sent later.</p>' : ''}${me.status === 'failed' ? `<p class="bad">Your new plan wasn’t made, so this is still the old one. ${esc(me.error)}</p>` : ''}
     ${p.see_first ? `<p class="care">${esc(p.see_first)}</p>` : ''}<p>${esc(s.warmup)}</p></section>
     ${s.exercises.map((_, i) => card(s, i)).join('')}<section><details><summary>About this plan</summary><p>${esc(p.summary)}</p><p class="note">Written by Claude, an AI. It hasn’t seen you train: stop if something hurts, and ask the staff.</p></details></section>`;
 }
@@ -88,7 +89,7 @@ const found = () => { const f = ui.find.trim().toLowerCase(), l = me.machines.fi
 const kit = () => `<section><h1>Machines</h1><input id="find" type="search" value="${esc(ui.find)}" placeholder="Name or muscle" aria-label="Search machines"><ul class="kit">${found()}</ul></section>`;
 function about(id) {
   const m = machine(id); if (!m) { ui.machine = null; return kit(); }
-  return `<section class="about"><button class="quiet back" data-do="back">‹ Back</button>${m.photo ? photo(m, 'big') : ''}<h1>${esc(m.name)}</h1><p class="note">${esc(m.muscles.join(', '))}</p>${m.status === 'out' ? '<p class="bad">Out of order right now.</p>' : ''}
+  return `<section class="about"><button class="quiet back" data-do="back">‹ Back</button>${photo(m, 'big')}<h1>${esc(m.name)}</h1><p class="note">${esc(m.muscles.join(', '))}</p>${m.status === 'out' ? '<p class="bad">Out of order right now.</p>' : ''}
   ${m.setup.length ? `<h2>Set it up</h2>${list(m.setup)}` : ''}${m.how.length ? `<h2>Do it</h2>${list(m.how)}` : ''}${m.avoid.length ? `<h2>Avoid</h2>${list(m.avoid)}` : ''}${m.moves.length > 1 ? `<h2>Exercises</h2><p>${esc(m.moves.join(', '))}</p>` : ''}</section>`;
 }
 function you() {

@@ -17,7 +17,7 @@ npm install
 npm run demo
 ```
 
-This opens a made-up gym with a member two weeks in, and prints the addresses and codes. Nothing is kept. Photos and new plans need `ANTHROPIC_API_KEY` to be set.
+This opens two gyms, each with a member two weeks in, and prints the addresses and codes. Harbour Gym is made up and uses the clean style. The TBB concept shows the bold style: it isn't made or approved by TBB, and its machine list is a guess, so don't put it online under their name without asking them. Nothing is kept. Photos and new plans need `ANTHROPIC_API_KEY` to be set.
 
 `npm test` runs the checks. They never call Claude, so they cost nothing.
 

@@ -7,7 +7,7 @@ const PUBLIC = path.join(path.dirname(fileURLToPath(import.meta.url)), '..', 'pu
 const TYPES = { '.html': 'text/html; charset=utf-8', '.js': 'text/javascript; charset=utf-8', '.css': 'text/css; charset=utf-8', '.woff2': 'font/woff2', '.txt': 'text/plain; charset=utf-8' };
 const files = new Map(fs.readdirSync(PUBLIC).filter(f => TYPES[path.extname(f)]).map(f => [f, fs.readFileSync(path.join(PUBLIC, f))]));
 const VERSION = [...files].sort(([a], [b]) => a < b ? -1 : 1).reduce((h, [f, b]) => h.update(f).update(b), crypto.createHash('sha256')).digest('hex').slice(0, 12);
-const SHELL = ['gym.html', 'member.js', 'ui.js', 'logic.js', 'style.css', 'archivo.woff2'];
+const SHELL = ['gym.html', 'member.js', 'ui.js', 'art.js', 'logic.js', 'style.css', 'archivo.woff2'];
 
 const HOLD = .15;               // dollars set aside for each job that is still running, so a rush can't run past the cap
 const AT_ONCE = 6, PLANS_A_MONTH = 4, YEAR = 365 * 864e5;
@@ -83,7 +83,7 @@ export function createApp({ db, ai, adminKey, publicUrl = '', trustProxy = false
   const machines = (gym, where = '') => db.all(`SELECT id, status, error, data, photo IS NOT NULL AS has FROM machines WHERE gym_id = ? ${where} ORDER BY id DESC`, gym).map(machineOut);
   const forMembers = gym => machines(gym, "AND status IN ('live', 'out')").map(({ check, people, error, ...m }) => m).sort((a, b) => a.name.localeCompare(b.name));
   const plansLeft = id => Math.max(0, PLANS_A_MONTH - db.get("SELECT COUNT(*) AS n FROM usage WHERE member_id = ? AND kind = 'plan' AND ok = 1 AND at >= ?", id, month()).n);
-  const look = g => ({ name: g.name, accent: g.accent });
+  const look = g => ({ name: g.name, accent: g.accent, style: g.style });
   function me(gym, id) {
     const m = db.get('SELECT * FROM members WHERE id = ?', id);
     return {
@@ -134,7 +134,7 @@ export function createApp({ db, ai, adminKey, publicUrl = '', trustProxy = false
       const link = `${base(req)}/g/${gym.slug}/#${gym.join_code}`;
       return { gym: look(gym), icon: !!gym.icon, code: gym.join_code, link, qr: await QRCode.toString(link, { type: 'svg', margin: 1 }), machines: machines(gym.id), members: db.get('SELECT COUNT(*) AS n FROM members WHERE gym_id = ?', gym.id).n, spent: spent(gym.id), budget: gym.budget };
     }
-    if (route === 'POST look') { const b = await json(req), name = text(b.name, 60); if (!name) throw no(400, 'Enter the gym’s name.'); db.run('UPDATE gyms SET name = ?, accent = ? WHERE id = ?', name, accentOf(b.accent), gym.id); return {}; }
+    if (route === 'POST look') { const b = await json(req), name = text(b.name, 60); if (!name) throw no(400, 'Enter the gym’s name.'); if (!['clean', 'bold'].includes(b.style)) throw no(400, 'Choose a style.'); db.run('UPDATE gyms SET name = ?, accent = ?, style = ? WHERE id = ?', name, accentOf(b.accent), b.style, gym.id); return {}; }
     // The browser draws both: "icon" is the gym's initials, and never replaces a logo
     if (route === 'PUT icon' || route === 'PUT logo') {
       const png = await body(req, 1.5e6), logo = +(route === 'PUT logo'); if (png.subarray(0, 8).toString('hex') !== '89504e470d0a1a0a') throw no(400, 'That picture can’t be used.');
@@ -222,10 +222,10 @@ export function createApp({ db, ai, adminKey, publicUrl = '', trustProxy = false
       if (api) return send(res, 200, 'application/json', JSON.stringify(await (api[1] ? staff : member)(req, res, gym, `${req.method} ${api[2]}`)));
       if (!get) throw no(405, 'Not allowed.');
       if (!rest) { res.writeHead(308, { Location: p + '/' }); return res.end(); }
-      const fill = { NAME: gym.name, ACCENT: gym.accent };
+      const fill = { NAME: gym.name, ACCENT: gym.accent, STYLE: gym.style };
       if (rest === '/') return page(res, 'gym.html', fill);
       if (rest === '/staff') return page(res, 'staff.html', fill);
-      if (rest === '/sw.js') return send(res, 200, TYPES['.js'], files.get('sw.js').toString().replace('%SLUG%', gym.slug).replace('%VERSION%', sha(VERSION + gym.name + gym.accent).slice(0, 12)).replace("'%FILES%'", SHELL.filter(f => f !== 'gym.html').map(f => `'/app/${f}'`).join(', ')), 'no-cache');
+      if (rest === '/sw.js') return send(res, 200, TYPES['.js'], files.get('sw.js').toString().replace('%SLUG%', gym.slug).replace('%VERSION%', sha(VERSION + gym.name + gym.accent + gym.style).slice(0, 12)).replace("'%FILES%'", SHELL.filter(f => f !== 'gym.html').map(f => `'/app/${f}'`).join(', ')), 'no-cache');
       if (rest === '/manifest.webmanifest') return send(res, 200, 'application/manifest+json', JSON.stringify({ id: `/g/${slug}/`, name: gym.name, short_name: gym.name.slice(0, 14), start_url: './', scope: './', display: 'standalone', orientation: 'portrait', background_color: '#ffffff', theme_color: gym.accent, icons: gym.icon ? [{ src: 'icon', sizes: '512x512', type: 'image/png' }, { src: 'icon', sizes: '512x512', type: 'image/png', purpose: 'maskable' }] : [{ src: 'icon', sizes: 'any', type: 'image/svg+xml' }] }), 'no-cache');
       if (rest === '/icon') return gym.icon ? send(res, 200, 'image/png', gym.icon, 'no-cache') : send(res, 200, 'image/svg+xml', `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 512 512"><rect width="512" height="512" fill="${gym.accent}"/><text x="256" y="336" font-family="sans-serif" font-weight="800" font-size="230" text-anchor="middle" fill="${onColour(gym.accent)}">${initials(gym.name)}</text></svg>`, 'no-cache');
       const photo = rest.match(/^\/photo\/(\d+)$/);
