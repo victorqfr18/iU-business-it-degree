@@ -1,3 +1,4 @@
+import { writeClasses } from './logic.js';
 import { drawing } from './art.js';
 import { $, esc, caller, dress, paint, onColour, toast, wire } from './ui.js';
 
@@ -20,6 +21,7 @@ function draw() {
     <label class="pick main">Add photos<input id="photos" type="file" accept="image/*" multiple></label><p class="note" id="queue">${queue()}</p>
     ${wait.length ? `<h2>To check</h2><ul class="kit">${wait.map(item).join('')}</ul>` : ''}<h2>On the floor (${live.length})</h2>${live.length ? `<ul class="kit">${live.map(item).join('')}</ul>` : '<p class="note">Nothing published yet. Members can make a plan once there are three machines.</p>'}</section>
     <section><h2>Invite members</h2><p>${S.members} ${S.members === 1 ? 'member has' : 'members have'} joined. Print this for the front desk: scanning it opens the app with the gym code filled in.</p><div class="poster"><p>${esc(S.gym.name)}</p><img alt="QR code that opens the app" src="data:image/svg+xml,${encodeURIComponent(S.qr)}"><p>Gym code <b>${esc(S.code)}</b></p></div><p class="link">${esc(S.link)}</p><div class="stack"><button data-do="print">Print the poster</button><button data-do="code">Change the gym code</button></div></section>
+    <section><h2>Class timetable</h2><p class="note">Members see it as a Classes page. Leave it empty if you have no classes.</p><form data-do="classes" class="form"><label>One class per line<textarea name="text" rows="8" placeholder="Mon 06:15 Yoga">${esc(writeClasses(S.classes))}</textarea></label><button>Save the timetable</button></form></section>
     <section><h2>Your look</h2><form data-do="look" class="form"><label>Name<input name="name" maxlength="60" value="${esc(S.gym.name)}" required></label><label>Colour<input name="accent" type="color" value="${esc(S.gym.accent)}"></label><label>Style<select name="style"><option value="clean">Clean: light or dark, like the phone</option><option value="bold"${S.gym.style === 'bold' ? ' selected' : ''}>Bold: always dark, big capitals</option></select></label><label>Logo<input name="logo" type="file" accept="image/*"><small>Optional. It becomes the icon on members’ phones.</small></label><button class="main">Save</button></form></section>
     <section><h2>Claude this month</h2><p>$${S.spent.toFixed(2)} of $${S.budget.toFixed(2)} used.</p></section>`;
 }
@@ -72,6 +74,7 @@ wire({
   status: async b => { const m = machine(); await call('PUT', 'machines/' + m.id, { ...m, status: b.dataset.to }); await again(b.dataset.to === 'out' ? 'Members now see that it’s out of order.' : 'Back in use.'); },
   retry: async () => { if (machine().name && !confirm('Claude writes the page again and your changes are lost. Members won’t see this machine until you publish it. Go on?')) return; await call('POST', `machines/${ui.open}/retry`); await again(); },
   remove: async () => { if (!confirm('Delete this machine? Plans that use it will say it’s gone.')) return; await call('DELETE', 'machines/' + ui.open); await again('Deleted.'); },
+  classes: async f => { await call('PUT', 'classes', { text: f.elements.text.value }); await again('Saved. Members can see it.'); },
   print: () => print(),
   code: async () => { if (!confirm('Posters with the old code stop working. Members who joined stay in. Change it?')) return; await call('POST', 'code'); await again('Changed. Print a new poster.'); },
   look: async f => { const name = f.name.value.trim(), accent = f.accent.value, style = f.elements.style.value, logo = f.logo.files[0]; await call('POST', 'look', { name, accent, style }); await icon(name, accent, logo); $('header span').textContent = name; await again('Saved.'); },

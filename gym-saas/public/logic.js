@@ -32,3 +32,17 @@ export function nextSession(plan, logs, today) {
   if (!l) return 0;
   const i = names.indexOf(l.session); return l.day === today ? i : (i + 1) % names.length;
 }
+
+// The timetable, as staff type it: "Mon 06:15 HYROX", one class a line. Returns { classes } or { bad: the line it can't read }
+export const DAYS = ['Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat', 'Sun'];
+export function readClasses(text) {
+  const classes = [];
+  for (const line of String(text ?? '').split('\n').map(l => l.trim()).filter(Boolean)) {
+    const m = line.match(/^([a-z]{3})[a-z]*\.?,?\s+(\d{1,2})[:.](\d\d)\s*(am|pm)?\s+(\S.*)$/i), d = m ? DAYS.findIndex(x => x.toLowerCase() === m[1].toLowerCase()) : -1; if (d < 0) return { bad: line };
+    let h = +m[2]; if (m[4]) { if (h < 1 || h > 12) return { bad: line }; h = h % 12 + (m[4].toLowerCase() === 'pm' ? 12 : 0); }
+    if (h > 23 || +m[3] > 59) return { bad: line };
+    classes.push({ d, t: `${String(h).padStart(2, '0')}:${m[3]}`, name: m[5].slice(0, 60) });
+  }
+  return classes.length > 200 ? { bad: 'more than 200 classes' } : { classes: classes.sort((a, b) => a.d - b.d || a.t.localeCompare(b.t)) };
+}
+export const writeClasses = c => c.map(x => `${DAYS[x.d]} ${x.t} ${x.name}`).join('\n');

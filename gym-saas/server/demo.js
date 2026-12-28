@@ -1,8 +1,10 @@
 // npm run demo: two gyms to show people, each with a member two weeks in. Nothing is kept when it stops.
-// The second is a concept for TBB in Limerick, not made or approved by them. The class names are theirs, from public listings.
+// The second is a concept for TBB in Limerick, not made or approved by them. The yellow, the class names and the
+// Coonagh timetable come from tbb.ie (December 2026).
 // The machine list is a guess at what such a gym has: replace it with photos from the floor.
 import http from 'node:http'; import crypto from 'node:crypto';
 import { openDb } from './db.js'; import { createApp } from './app.js'; import { makeAI } from './claude.js';
+import { readClasses } from '../public/logic.js';
 
 const K = [
   ['Leg press', 'machine', 'front of the thighs, glutes', 'Leg press', 'Slide the seat so your knees are bent to about 90 degrees|Put your feet hip-width apart in the middle of the plate', 'Push through your whole foot until your legs are almost straight|Come back slowly', 'Locking your knees|Letting your lower back lift off the pad'],
@@ -17,6 +19,13 @@ const K = [
   ['Treadmill', 'cardio', 'legs, heart', 'Walking, Running, Incline walking', 'Clip on the safety key', 'Start at a walk and build up', 'Holding the rails while you run'],
   ['Mat area', 'floor area', 'core', 'Plank, Dead bug, Press-up', 'Take a mat from the rack and wipe it afterwards', 'Keep breathing through every hold', 'Letting your hips sag'],
 ];
+const COONAGH = `Mon 6:15am HYROX|7:15am Lift|9:30am Ladies Only Metcon|5:00pm Pilates|5:30pm Lift|6:30pm Strength & Conditioning
+Tue 6:15am Lift|7:15am Metcon+|9:30am Ladies Lift|5:00pm Pilates|5:30pm Metcon+|6:30pm HYROX
+Wed 6:15am HYROX|7:15am Lift|9:30am Ladies Only Metcon|5:30pm Lift|6:30pm HYROX
+Thu 6:15am Lift|6:30am Yoga|7:15am Metcon+|9:30am Ladies Lift|5:30pm Metcon+|6:30pm HYROX
+Fri 6:15am Metcon+|7:15am Lift|9:00am Pilates|5:30pm Lift|6:30pm Beginners HYROX
+Sat 8:15am HYROX|9:30am HYROX
+Sun 8:30am Yoga`.split('\n').flatMap(l => l.slice(4).split('|').map(c => `${l.slice(0, 3)} ${c}`)).join('\n');
 const TBB = [
   ['Hammer Strength leg press', 'machine', 'front of the thighs, glutes', 'Leg press', 'Load both sides the same|Set the back pad so your hips stay down', 'Lower until your knees are near 90 degrees|Push through your whole foot', 'Locking your knees'],
   ['Hammer Strength chest press', 'machine', 'chest, front of the shoulders, triceps', 'Chest press', 'Set the seat so the handles meet the middle of your chest', 'Drive both arms together|Come back slowly', 'Bouncing off the stops'],
@@ -58,14 +67,14 @@ const sha = s => crypto.createHash('sha256').update(s).digest('hex'), now = new 
 const GYMS = [
   { slug: 'demo', name: 'Harbour Gym', accent: '#e4572e', style: 'clean', staff: 'DEMASTAFF', join: 'HARBUR', kit: K, plan, member: 'Sam', code: 'DEMA-SAMS-PLAN', profile: { goal: 'fitness', level: 'new', days: 2, minutes: 45, age: 34, notes: '' },
     did: [[11, 0, 0, [60, 10], [60, 10], [60, 9]], [11, 0, 1, [25, 9], [25, 8], [25, 8]], [11, 0, 2, [30, 10], [30, 10], [30, 9]], [8, 1, 0, [25, 12], [25, 12], [25, 11]], [8, 1, 1, [35, 10], [35, 9], [35, 8]], [4, 0, 0, [60, 12], [60, 12], [60, 12]], [4, 0, 1, [25, 10], [25, 10], [25, 9]], [4, 0, 2, [30, 12], [30, 11], [30, 10]], [4, 0, 3, [null, 40], [null, 35], [null, 30]], [2, 1, 0, [25, 14], [25, 13], [25, 12]], [2, 1, 1, [35, 11], [35, 10], [35, 10]], [2, 1, 3, [null, 12]]] },
-  { slug: 'tbb', name: 'TBB concept', accent: '#f5c400', style: 'bold', staff: 'TBBASTAFF', join: 'CNAGHX', kit: TBB, plan: tbbPlan, member: 'Aoife', code: 'TBBA-DEMA-PLAN', profile: { goal: 'fitness', level: 'some', days: 3, minutes: 60, age: 28, notes: 'First HYROX in the spring' },
+  { slug: 'tbb', name: 'TBB concept', accent: '#facc15', style: 'bold', staff: 'TBBASTAFF', join: 'CNAGHX', classes: COONAGH, kit: TBB, plan: tbbPlan, member: 'Aoife', code: 'TBBA-DEMA-PLAN', profile: { goal: 'fitness', level: 'some', days: 3, minutes: 60, age: 28, notes: 'First HYROX in the spring' },
     did: [[13, 0, 0, [60, 8], [60, 7], [60, 6], [60, 6]], [11, 1, 0, [null, 5]], [11, 1, 1, [100, 30], [100, 25], [100, 22], [100, 20]], [11, 1, 4, [6, 18], [6, 15], [6, 15]], [9, 2, 0, [16, 18], [16, 16], [16, 15], [16, 15]], [6, 0, 0, [60, 8], [60, 8], [60, 8], [60, 8]], [6, 0, 1, [40, 11], [40, 10], [40, 9]], [4, 1, 0, [null, 6]], [4, 1, 1, [100, 40], [100, 40], [100, 40], [100, 40]], [4, 1, 2, [48, 45], [48, 40], [48, 35]], [4, 1, 3, [20, 20], [20, 18], [20, 16]], [4, 1, 4, [6, 22], [6, 20], [6, 18]], [2, 0, 0, [62.5, 7], [62.5, 6], [62.5, 6], [62.5, 5]], [2, 0, 1, [40, 12], [40, 12], [40, 12]]] },
 ];
 export function fill(db) {
   const ago = n => new Date(Date.now() - n * 864e5).toISOString().slice(0, 10);
   GYMS.forEach((g, n) => {
     const id = n + 1;
-    db.run('INSERT INTO gyms (id, slug, name, accent, style, staff_hash, join_code, budget, created) VALUES (?, ?, ?, ?, ?, ?, ?, 25, ?)', id, g.slug, g.name, g.accent, g.style, sha(g.staff), g.join, now);
+    db.run('INSERT INTO gyms (id, slug, name, accent, style, classes, staff_hash, join_code, budget, created) VALUES (?, ?, ?, ?, ?, ?, ?, ?, 25, ?)', id, g.slug, g.name, g.accent, g.style, JSON.stringify(readClasses(g.classes).classes), sha(g.staff), g.join, now);
     for (const [name, kind, muscles, moves, setup, how, avoid] of g.kit) db.run("INSERT INTO machines (gym_id, status, data, created) VALUES (?, 'live', ?, ?)", id, JSON.stringify({ name, kind, muscles: split(muscles, ','), moves: split(moves, ','), setup: split(setup, '|'), how: split(how, '|'), avoid: split(avoid, '|'), check: '', people: false }), now);
     db.run("INSERT INTO members (id, gym_id, name, code_hash, consent_at, profile, plan, plan_status, created) VALUES (?, ?, ?, ?, ?, ?, ?, 'ready', ?)", id, id, g.member, sha(g.code.replaceAll('-', '')), now, JSON.stringify(g.profile), JSON.stringify(g.plan), now);
     for (const [days, s, i, ...sets] of g.did) { const e = g.plan.sessions[s].exercises[i]; db.run('INSERT INTO logs VALUES (?, ?, ?, ?)', id, ago(days), `${e.machine}:${e.name}`, JSON.stringify({ name: e.name, session: g.plan.sessions[s].name, unit: e.unit, sets: sets.map(([kg, r]) => ({ kg, r, done: true })) })); }

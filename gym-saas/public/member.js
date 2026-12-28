@@ -34,9 +34,10 @@ let timer; const watch = () => { clearTimeout(timer); if (me?.status === 'making
 const machine = id => me.machines.find(m => 'm' + m.id === id), photo = (m, c = '') => m?.photo ? `<img class="${c}" src="photo/${m.id}" alt="" loading="lazy">` : `<span class="nophoto ${c}">${drawing(m)}</span>`;
 
 function draw() {
+  $('[data-tab=classes]').hidden = !me?.classes?.length; if (ui.tab === 'classes' && !me?.classes?.length) ui.tab = 'day';
   nav.hidden = !me || !!ui.own || !me.plan && !me.profile;
   for (const b of nav.querySelectorAll('button')) b.dataset.tab === ui.tab ? b.setAttribute('aria-current', 'page') : b.removeAttribute('aria-current');
-  main.innerHTML = ui.own ? own() : !me ? (ui.join ? join() : signin()) : ui.machine ? about(ui.machine) : ui.tab === 'kit' ? kit() : ui.tab === 'you' ? you() : ui.form || !me.plan && me.status !== 'making' ? form() : me.status === 'making' ? making() : day();
+  main.innerHTML = ui.own ? own() : !me ? (ui.join ? join() : signin()) : ui.machine ? about(ui.machine) : ui.tab === 'classes' ? classes() : ui.tab === 'kit' ? kit() : ui.tab === 'you' ? you() : ui.form || !me.plan && me.status !== 'making' ? form() : me.status === 'making' ? making() : day();
 }
 const join = () => `<section><h1>Your plan, for this gym’s machines</h1><p class="note">Tell the app your goal. It writes a plan with the equipment on this floor and keeps track of your sets.</p>
   <form data-do="join" class="form"><label>First name<input name="name" maxlength="40" autocomplete="given-name" required></label>
@@ -86,6 +87,13 @@ function card(s, i) {
     ${other ? `<button class="quiet" data-do="swap" data-i="${i}">${on ? 'Back to' : 'Machine taken? Do'} ${esc(other.name)}</button>` : ''}</section>`;
 }
 const found = () => { const f = ui.find.trim().toLowerCase(), l = me.machines.filter(m => !f || [m.name, ...m.muscles, ...m.moves].some(x => x.toLowerCase().includes(f))); return l.length ? l.map(m => `<li><button data-do="about" data-m="m${m.id}">${photo(m)}<span><b>${esc(m.name)}</b><small>${m.status === 'out' ? 'Out of order' : esc(m.muscles.join(', '))}</small></span></button></li>`).join('') : `<li class="note">${me.machines.length ? 'Nothing here matches.' : 'The gym hasn’t added its machines yet.'}</li>`; };
+// A week from today. Times are the gym's, so the phone's clock only decides what's already over
+function classes() {
+  const now = new Date(), at = ui.d ?? 0, on = new Date(now.getFullYear(), now.getMonth(), now.getDate() + at, 12), clock = `${String(now.getHours()).padStart(2, '0')}:${String(now.getMinutes()).padStart(2, '0')}`;
+  const l = me.classes.filter(c => c.d === (on.getDay() + 6) % 7), day = n => new Date(now.getFullYear(), now.getMonth(), now.getDate() + n, 12).toLocaleDateString('en-IE', { weekday: 'short' });
+  return `<section class="head"><div class="pills" role="group" aria-label="Days">${[0, 1, 2, 3, 4, 5, 6].map(n => `<button data-do="date" data-n="${n}" aria-pressed="${n === at}">${n ? day(n) : 'Today'}</button>`).join('')}</div><h1>${on.toLocaleDateString('en-IE', { weekday: 'long' })}</h1><p class="count">${l.length ? `${l.length} ${l.length === 1 ? 'class' : 'classes'}` : 'No classes'}</p></section>
+    <section class="times"><ul>${l.map(c => `<li${!at && c.t < clock ? ' class="over"' : ''}><time>${c.t}</time><b>${esc(c.name)}</b></li>`).join('')}</ul><p class="note">Usual weekly timetable. Book the way you normally do.</p></section>`;
+}
 const kit = () => `<section><h1>Machines</h1><input id="find" type="search" value="${esc(ui.find)}" placeholder="Name or muscle" aria-label="Search machines"><ul class="kit">${found()}</ul></section>`;
 function about(id) {
   const m = machine(id); if (!m) { ui.machine = null; return kit(); }
@@ -115,6 +123,7 @@ wire({
   plan: async f => { const v = values(f); await call('POST', 'plan', { goal: v.goal, level: v.level, days: +v.days, minutes: +v.minutes, age: L.num(v.age), notes: v.notes }); Object.assign(ui, { form: false, tab: 'day', s: null, swap: {} }); await load(); draw(); watch(); top(); },
   form: () => { ui.form = !ui.form; ui.tab = 'day'; draw(); top(); },
   tab: b => { ui.tab = b.dataset.tab; ui.machine = null; ui.form = false; draw(); top(); },
+  date: b => { ui.d = +b.dataset.n; draw(); },
   session: b => { ui.s = +b.dataset.i; draw(); top(); },
   about: b => { ui.at = scrollY; ui.machine = b.dataset.m; draw(); top(); },
   back: () => { ui.machine = null; draw(); scrollTo(0, ui.at ?? 0); },

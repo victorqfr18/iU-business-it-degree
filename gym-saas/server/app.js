@@ -1,6 +1,7 @@
 // Every page and every request. Three kinds of people sign in: the operator (you), a gym's staff, and its members.
 import fs from 'node:fs'; import path from 'node:path'; import crypto from 'node:crypto'; import { fileURLToPath } from 'node:url';
 import QRCode from 'qrcode';
+import { readClasses } from '../public/logic.js';
 import { cleanMachine, cleanProfile, cleanLog } from './shapes.js';
 
 const PUBLIC = path.join(path.dirname(fileURLToPath(import.meta.url)), '..', 'public');
@@ -87,7 +88,7 @@ export function createApp({ db, ai, adminKey, publicUrl = '', trustProxy = false
   function me(gym, id) {
     const m = db.get('SELECT * FROM members WHERE id = ?', id);
     return {
-      gym: look(gym), name: m.name, profile: JSON.parse(m.profile ?? 'null'), plan: JSON.parse(m.plan ?? 'null'), status: m.plan_status, error: m.plan_error, left: plansLeft(id),
+      gym: look(gym), classes: JSON.parse(gym.classes), name: m.name, profile: JSON.parse(m.profile ?? 'null'), plan: JSON.parse(m.plan ?? 'null'), status: m.plan_status, error: m.plan_error, left: plansLeft(id),
       machines: forMembers(gym.id), logs: db.all('SELECT day, ex, data FROM logs WHERE member_id = ? ORDER BY day DESC LIMIT 600', id).map(l => ({ day: l.day, ex: l.ex, ...JSON.parse(l.data) })),
     };
   }
@@ -132,7 +133,7 @@ export function createApp({ db, ai, adminKey, publicUrl = '', trustProxy = false
     if (!session(req, 'staff', gym.id)) throw no(401, 'Sign in first.');
     if (route === 'GET state') {
       const link = `${base(req)}/g/${gym.slug}/#${gym.join_code}`;
-      return { gym: look(gym), icon: !!gym.icon, code: gym.join_code, link, qr: await QRCode.toString(link, { type: 'svg', margin: 1 }), machines: machines(gym.id), members: db.get('SELECT COUNT(*) AS n FROM members WHERE gym_id = ?', gym.id).n, spent: spent(gym.id), budget: gym.budget };
+      return { gym: look(gym), classes: JSON.parse(gym.classes), icon: !!gym.icon, code: gym.join_code, link, qr: await QRCode.toString(link, { type: 'svg', margin: 1 }), machines: machines(gym.id), members: db.get('SELECT COUNT(*) AS n FROM members WHERE gym_id = ?', gym.id).n, spent: spent(gym.id), budget: gym.budget };
     }
     if (route === 'POST look') { const b = await json(req), name = text(b.name, 60); if (!name) throw no(400, 'Enter the gym’s name.'); if (!['clean', 'bold'].includes(b.style)) throw no(400, 'Choose a style.'); db.run('UPDATE gyms SET name = ?, accent = ?, style = ? WHERE id = ?', name, accentOf(b.accent), b.style, gym.id); return {}; }
     // The browser draws both: "icon" is the gym's initials, and never replaces a logo
@@ -140,6 +141,7 @@ export function createApp({ db, ai, adminKey, publicUrl = '', trustProxy = false
       const png = await body(req, 1.5e6), logo = +(route === 'PUT logo'); if (png.subarray(0, 8).toString('hex') !== '89504e470d0a1a0a') throw no(400, 'That picture can’t be used.');
       db.run('UPDATE gyms SET icon = ?, logo = ? WHERE id = ? AND logo <= ?', png, logo, gym.id, logo); return {};
     }
+    if (route === 'PUT classes') { const r = readClasses((await json(req)).text); if (r.bad) throw no(400, `The app can’t read “${text(r.bad, 60)}”. Write it like: Mon 06:15 Yoga`); db.run('UPDATE gyms SET classes = ? WHERE id = ?', JSON.stringify(r.classes), gym.id); return {}; }
     if (route === 'POST code') { db.run('UPDATE gyms SET join_code = ? WHERE id = ?', code(6), gym.id); return {}; }
     if (route === 'POST machines') {
       room(gym); const jpeg = await body(req, 6e6);

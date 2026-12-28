@@ -92,6 +92,13 @@ test('what to do next', () => {
   A.equal(onColour('#ffe600'), '#000000'); A.equal(onColour('#1551a4'), '#ffffff');
 });
 
+test('the class timetable', async t => {
+  const R = x => L.readClasses(x); A.deepEqual(R('Tuesday 5:30 pm Lift\n\nmon 06:15 HYROX').classes, [{ d: 0, t: '06:15', name: 'HYROX' }, { d: 1, t: '17:30', name: 'Lift' }]);
+  A.equal(R('Mon 12:15am A').classes[0].t, '00:15'); A.equal(R('Mon 12:15pm A').classes[0].t, '12:15'); for (const x of ['Yoga at 6', 'Mon 25:00 A', 'Mon 13:00pm A', 'Mon 6:15', 'Abc 06:15 A']) A.equal(R(x).bad, x); A.deepEqual(R(L.writeClasses(R('Sun 8.30 Yoga').classes)).classes, [{ d: 6, t: '08:30', name: 'Yoga' }]);
+  const { gym, join } = await setup(t), { staff, code } = await gym('cls'), m = await join('cls', code); A.deepEqual((await m('GET', '/g/cls/api/me')).out.classes, []);
+  A.equal((await m('PUT', '/g/cls/api/staff/classes', { text: '' })).status, 401); A.match((await staff('PUT', '/g/cls/api/staff/classes', { text: 'Mon 06:15 Yoga\nlater: Spin' })).out.say, /later: Spin/); await staff('PUT', '/g/cls/api/staff/classes', { text: 'Mon 06:15 Yoga' }); A.equal((await m('GET', '/g/cls/api/me')).out.classes.length, 1);
+});
+
 test('the demo’s plans pass the checks a real one has to', () => {
   const db = openDb(':memory:'); fill(db); for (const m of db.all('SELECT gym_id, plan, profile FROM members')) A.equal(planProblem(JSON.parse(m.plan), db.all('SELECT id FROM machines WHERE gym_id = ?', m.gym_id).map(x => 'm' + x.id), JSON.parse(m.profile).days), '');
   const p = planFor('m1'), but = f => { const c = structuredClone(p); f(c.sessions[0].exercises[0], c); return planProblem(c, ['m1'], 1); };
