@@ -416,6 +416,7 @@ document.addEventListener('input', e => { const f = IN[e.target.dataset.in]; if 
 main.addEventListener('toggle', e => { if (e.target.id === 'setup') ui.setup = e.target.open; if (e.target.id === 'add') ui.add = e.target.open; if (e.target.id === 'more') { if (e.target.open) ui.more = ui.open = e.target.dataset.id; else if (ui.more === e.target.dataset.id) ui.more = null; } }, true);
 main.addEventListener('focusin', e => { if (/^[wr]-/.test(e.target.id)) e.target.select(); });
 main.addEventListener('change', async e => { if (e.target.id === 'file' && e.target.files[0]) { ui.back = await e.target.files[0].text(); $('#backsay').innerHTML = viewBack(); } });
+document.addEventListener('gesturestart', e => e.preventDefault(), { passive: false });   // Safari's own pinch: fast taps on + and − must never zoom
 addEventListener('resize', () => { if (ui.tab === 'history') chart(); });
 
 /* ---------- start ---------- */
