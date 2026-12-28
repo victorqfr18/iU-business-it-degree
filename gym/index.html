@@ -13,7 +13,7 @@
 <link rel="manifest" href="manifest.webmanifest">
 <link rel="icon" href="icons/icon-192.png">
 <link rel="apple-touch-icon" href="icons/icon-180.png">
-<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover, maximum-scale=1, user-scalable=no">
 <style>
 @font-face{font-family:Archivo;src:url(archivo.woff2) format('woff2');font-weight:100 900;font-display:swap}
 :root{color-scheme:light dark;--bg:light-dark(#fff,#141516);--ink:light-dark(#17181a,#f3f2ee);--mut:light-dark(#5b5e63,#a9abaf);--line:light-dark(#d9dadc,#3a3c40);--yes:light-dark(#14713f,#6ccf94);--warn:light-dark(#a51a20,#ff8f8b);--act:var(--ink);--on:var(--bg)}
@@ -21,7 +21,7 @@ body[data-c=blue]{--act:light-dark(#1551a4,#8db7f5);--on:light-dark(#fff,#0c1a2e
 body[data-c=yellow]{--act:light-dark(#7a5600,#f5c63c);--on:light-dark(#fff,#1a1500)}
 body[data-c=red]{--act:light-dark(#b01c25,#ff8f8b);--on:light-dark(#fff,#2e0709)}
 :root[data-theme=light]{color-scheme:light}:root[data-theme=dark]{color-scheme:dark}
-*{box-sizing:border-box;min-width:0}[hidden]{display:none!important}
+*{box-sizing:border-box;min-width:0;touch-action:pan-x pan-y}.grip *{touch-action:none!important}button,summary{-webkit-user-select:none;user-select:none;-webkit-touch-callout:none}[hidden]{display:none!important}
 html{-webkit-text-size-adjust:100%;scroll-padding-block:16px 90px}
 body{margin:0;background:var(--bg);color:var(--ink);font:17px/1.45 Archivo,system-ui,sans-serif;font-variant-numeric:tabular-nums;padding-bottom:calc(90px + env(safe-area-inset-bottom))}
 h1,h2,p,ol,ul{margin:0;padding:0}ol,ul{list-style:none}button,input,select,textarea{font:inherit;color:inherit}button,summary,select{cursor:pointer}button:disabled{opacity:.4;cursor:default}
