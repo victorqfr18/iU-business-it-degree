@@ -8,7 +8,7 @@ import * as settings from './settings.js';
 import * as draw from './draw.js';
 const parts = [train, progress, plan, coach, settings], all = k => Object.assign({}, ...parts.map(p => p[k] ?? {})), TABS = [['train', 'Train'], ['progress', 'Progress'], ['plan', 'Plan'], ['coach', 'Coach']];
 const views = { train: train.view, progress: progress.view, plan: plan.view, coach: coach.view }, sheets = all('sheets'), inputs = all('inputs');
-let ready = false, sorting = null, wait = false;
+let ready = false, sorting = null, wait = false, coming = !!window.claude?.use;   // coming: a saved log may still be on its way
 
 /* ---------- drawing ---------- */
 const typing = () => { const a = document.activeElement; return a?.matches?.('input:not([type=checkbox]):not([type=radio]),textarea,select') && a.closest('main,dialog') ? a : null; };
@@ -22,7 +22,7 @@ const strip = () => (status === 'demo' ? '<p class="strip">Made-up data. Nothing
 function drawAll(remote) {
   if (!ready || hooks.quiet || sorting) return; if (remote && typing()) { wait = true; return; } wait = false;
   const live = !!S.plan && ui.tab === 'train' && active(), main = $('main'); let html;
-  try { html = S.plan ? views[ui.tab]() : settings.welcome(); } catch (e) { console.error(e); html = '<section class="block"><h1>Something went wrong here</h1><p>Your log is safe. Save a backup, then open the app again.</p><button class="main" data-do="save" id="save3">Save a backup</button><button data-do="home" id="home">Go to today</button></section>'; }
+  try { html = S.plan ? views[ui.tab]() : coming ? '<section class="block"><h1>Topset</h1><p class="soft" role="status">Getting your log…</p></section>' : settings.welcome(); } catch (e) { console.error(e); html = '<section class="block"><h1>Something went wrong here</h1><p>Your log is safe. Save a backup, then open the app again.</p><button class="main" data-do="save" id="save3">Save a backup</button><button data-do="home" id="home">Go to today</button></section>'; }
   document.body.dataset.live = live ? '1' : ''; document.body.dataset.tab = S.plan ? ui.tab : 'welcome'; $('#strip').innerHTML = strip(); fill(main, html); foot(); progress.charts(); settings.mark(); shade();
 }
 function foot() {
@@ -101,7 +101,7 @@ document.addEventListener('gesturestart', e => e.preventDefault());   // no zoom
 Object.assign(hooks, { draw: drawAll, sheet: drawSheet, toast, wake, how: () => coach.how, door: coach.door, bar: draw.bar, quietly: train.quiet });
 start(); ready = true;
 const back = window.claude?.hot?.data; if (back?.date) Object.assign(ui, back);
-drawAll(); coach.connect(); store.ready.then(on => { drawAll(true); if (on) setTimeout(() => { ui.lateLong = true; }, 15000); });
+drawAll(); coach.connect(); const arrived = () => { coming = false; drawAll(true); }; if (coming) setTimeout(arrived, 12000); store.ready.then(on => { arrived(); if (on) setTimeout(() => { ui.lateLong = true; }, 15000); });
 window.claude?.hot?.snapshot?.(() => ({ tab: ui.tab, date: ui.date, live: ui.live, ex: ui.ex, warm: ui.warm, hold: ui.hold, q: ui.q })); window.claude?.hot?.ready?.(() => {});
 new ResizeObserver(([e]) => { document.body.style.paddingBottom = `${Math.ceil(e.target.offsetHeight) + 24}px`; }).observe($('#foot'));
 let width = innerWidth; addEventListener('resize', () => { if (innerWidth !== width) { width = innerWidth; progress.charts(); } });

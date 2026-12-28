@@ -53,7 +53,7 @@ export function open(onChange) {
   };
 
   addEventListener('storage', e => { if (e.key === KEY && !db) { S = { ...EMPTY, ...parse(KEY) }; tell(true); } });
-  navigator.storage?.persist?.().catch(() => {}); if ('serviceWorker' in navigator && location.protocol === 'https:' && !window.claude?.use) navigator.serviceWorker.register('sw.js').catch(() => {});
+  try { navigator.storage?.persist?.().catch(() => {}); if ('serviceWorker' in navigator && location.protocol === 'https:' && !window.claude?.use) navigator.serviceWorker.register('sw.js').catch(() => {}); } catch { /* a page inside another page may not */ }
   addEventListener('online', flush); setInterval(flush, 20000);
 
   // The database, if this page has one. What waits to be sent wins over what comes in
