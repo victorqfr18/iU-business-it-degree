@@ -108,7 +108,7 @@ const setsIn = w => Object.values(w?.ex ?? {}).flatMap(L.doneSets), ended = w =>
 function viewFinish() {
   const list = all(), n = made(list), left = total(list) - n, w = D().work, min = w.from ? Math.round((Math.max(...setsIn(w).map(s => s.t ?? 0)) - w.from) / 6e4) : 0, end = ended(w), label = end ? 'Ask for feedback again' : 'Finish and get feedback';
   return `<div id="finish">${end ? `<p role="status">Logged: ${n} ${n === 1 ? 'set' : 'sets'}${min > 4 && min < 240 ? ` in ${min} min` : ''}.</p>` : left > 0 ? `<p class="note">${left} ${left === 1 ? 'set isn’t' : 'sets aren’t'} ticked. ${left === 1 ? 'It counts' : 'They count'} as not done.</p>` : ''}
-  ${can === '' ? `<a class="main" href="https://claude.ai/new" target="_blank" rel="noopener" data-do="finish">${label}</a><p class="note">Copies the session and opens Claude. Paste it there.</p>` : `<button class="main" data-do="finish" ${can && !ui.busy ? '' : 'disabled'}>${label}</button>`}
+  ${can === '' ? `<a class="main" href="${door()}" target="_blank" rel="noopener" data-do="finish">${label}</a><p class="note">Copies the session and opens ${where()}. Paste it there.</p>` : `<button class="main" data-do="finish" ${can && !ui.busy ? '' : 'disabled'}>${label}</button>`}
   <button class="quiet" data-do="copy" data-what="day">Copy the day</button></div>`;
 }
 
@@ -134,6 +134,7 @@ const viewData = () => `<section><h2>${store.local ? 'Your data' : 'Moving it'}<
 /* ---------- Claude ---------- */
 const CHAT = 'gym.chat.v1'; let can = null, stop = null, soFar = '';
 const keepChat = () => { ui.chat = ui.chat.slice(-24); while (ui.chat[0]?.role === 'assistant') ui.chat.shift(); try { ui.chat.length ? localStorage.setItem(CHAT, JSON.stringify(ui.chat)) : localStorage.removeItem(CHAT); } catch { /* the chat is only a convenience */ } };
+const again = () => room ? 'My gym log as it is now. It replaces any earlier copy in this chat.\n\n' : '';   // the same chat gets it every time
 const rules = () => L.forChat(plan(), S.days, today(), { date: ui.date, k: sessionId() });
 // Claude's words are text, never markup: escaped first, then only bold, bullets and paragraphs
 const prose = t => esc(t).replace(/^#+\s*(.+)$/gm, '**$1**').replace(/\*\*([^*\n]+)\*\*/g, '<b>$1</b>').split(/\n{2,}/).map(p => { const l = p.split('\n'), li = /^\s*(?:[-*•]|\d+[.)])\s+/, out = []; for (const x of l) { if (li.test(x)) { if (!Array.isArray(out.at(-1))) out.push([]); out.at(-1).push(x.replace(li, '')); } else if (x.trim()) out.push(x); } return out.map(x => Array.isArray(x) ? `<ul>${x.map(y => `<li>${y}</li>`).join('')}</ul>` : `<p>${x}</p>`).join(''); }).join('');
@@ -156,9 +157,14 @@ function viewAsk() {
   return `<section class="head chat"><h1>Claude</h1>${ui.chat.length ? ui.chat.map(viewTurn).join('') : `<p class="note">Claude sees your plan and the last four weeks. Nothing changes in your log until you save it.</p>${can && !ui.busy ? `<div class="starts">${START.map(q => `<button data-do="ask" data-q="${q}">${q}</button>`).join('')}</div>` : ''}`}
   ${ui.busy ? `<div class="it" id="now">${prose(L.readAnswer(soFar).say) || '<p class="note">Thinking…</p>'}</div>` : ''}<p class="warn" id="err" role="alert" ${ui.err ? '' : 'hidden'}>${esc(ui.err)}</p>
   <div class="form"><label>${ui.chat.length ? 'Your reply' : 'Your question'}<textarea id="q" data-in="q" rows="3" placeholder="Or tell it what you did today">${esc(ui.q)}</textarea></label>
-  ${ui.sent && can === '' ? `<p role="status">Your session is copied. Paste it in Claude, then bring the answer back here.</p>` : ''}${ui.busy ? '<button data-do="halt">Stop</button>' : can === null ? '<button disabled>Connecting to Claude…</button>' : can ? '<button class="main" data-do="ask">Ask</button>' : `<a class="main" id="out" href="https://claude.ai/new" target="_blank" rel="noopener" data-do="out">${ui.sent ? 'Copy it again and open Claude' : 'Copy it and open Claude'}</a>${ui.sent ? '' : '<p class="note">Your question is copied with your log. Paste it in Claude, then bring the answer back here.</p>'}<label>Claude’s answer<textarea id="got" data-in="got" rows="3">${esc(ui.got)}</textarea></label><button data-do="bring">Add the answer</button>`}
-  ${ui.chat.length && !ui.busy ? '<button data-do="fresh">New chat</button>' : ''}</div>${cost ? `<p class="note">This chat has cost about $${cost.toFixed(2)}.</p>` : ''}</section>${claude.keyed ? viewKey() : ''}`;
+  ${ui.sent && can === '' ? `<p role="status">Your session is copied. Paste it in ${where()}, then bring the answer back here.</p>` : ''}${ui.busy ? '<button data-do="halt">Stop</button>' : can === null ? '<button disabled>Connecting to Claude…</button>' : can ? '<button class="main" data-do="ask">Ask</button>' : `<a class="main" id="out" href="${door()}" target="_blank" rel="noopener" data-do="out">${ui.sent ? 'Copy it again and open Claude' : 'Copy it and open Claude'}</a>${ui.sent ? '' : `<p class="note">Your question is copied with your log. Paste it in ${where()}, then bring the answer back here.</p>`}<label>Claude’s answer<textarea id="got" data-in="got" rows="3">${esc(ui.got)}</textarea></label><button data-do="bring">Add the answer</button>`}
+  ${ui.chat.length && !ui.busy ? '<button data-do="fresh">New chat</button>' : ''}</div>${cost ? `<p class="note">This chat has cost about $${cost.toFixed(2)}.</p>` : ''}</section>${can === '' ? viewRoom() : ''}${claude.keyed ? viewKey() : ''}`;
 }
+// One chat for everything, if you want: its link is kept on this phone, and every copy goes there
+const ROOM = 'gym.room.v1'; let room = ''; try { room = L.readRoom(localStorage.getItem(ROOM) ?? '').url ?? ''; } catch { /* a new chat each time */ }
+const door = () => room || 'https://claude.ai/new', where = () => !room ? 'Claude' : room.includes('/project/') ? 'your project' : 'your chat';
+const viewRoom = () => `<section><details class="more" id="roombox" ${ui.roomBad ? 'open' : ''}><summary>${room ? 'Your chat in Claude' : 'Always use the same chat'}</summary><div class="form">${room ? `<p>Everything you copy opens <a href="${room}" target="_blank" rel="noopener">${where()}</a>.</p><button data-do="unroom">Use a new chat each time</button>`
+  : `<p>Start a chat in your project in Claude, then paste its link here once. In a browser, that’s the address at the top while the chat is open.</p><label>Link to your chat<input id="room" data-in="room" type="url" inputmode="url" autocomplete="off" autocapitalize="off" placeholder="claude.ai/chat/…" value="${esc(ui.room)}"></label><p class="warn" role="alert" ${ui.roomBad ? '' : 'hidden'}>${esc(ui.roomBad)}</p><button data-do="room">Save the link</button>`}</div></details></section>`;
 const viewKey = () => can ? `<section><details class="more" id="keybox"><summary>Your API key</summary><div class="form"><p class="note">Saved on this phone only. It isn’t in your backups.</p><button data-do="unkey">Remove the key</button></div></details></section>`
   : `<section><details class="more" id="keybox"><summary>Get answers right here instead</summary><div class="form"><p>This needs an API key from <a href="https://platform.claude.com/settings/keys" target="_blank" rel="noopener">Claude Console</a>. It’s paid by use, separately from your Claude plan: a question costs a few cents. Set a monthly spend limit there first.</p><label>API key<input id="key" type="password" autocomplete="off" autocapitalize="off" spellcheck="false" placeholder="sk-ant-…"></label><p class="note">It’s saved on this phone only and sent only to Claude. It isn’t in your backups.</p><button data-do="key">Save the key</button></div></details></section>`;
 async function ask(q, sent) {
@@ -414,7 +420,7 @@ Object.assign(DO, {
     const show = () => { ui.tab = 'ask'; draw(); };
     if (can) { show(); return ask(q, sent); }
     ui.asked = q; ui.sent = sent;   // without Claude in here, the link opens it and the copy goes along
-    if (await DO.copy(b, `${rules()}\n\n${q}`)) setTimeout(() => { show(); $('#got')?.scrollIntoView({ block: 'center' }); }, 600);
+    if (await DO.copy(b, `${again()}${rules()}\n\n${q}`)) setTimeout(() => { show(); $('#got')?.scrollIntoView({ block: 'center' }); }, 600);
   },
   ask: b => ask(b.dataset.q ?? ui.q.trim()), halt: () => stop?.abort(),
   fresh: () => { ui.chat = []; ui.err = ui.asked = ui.sent = ui.got = ''; keepChat(); draw(); scrollTo(0, 0); },
@@ -424,13 +430,15 @@ Object.assign(DO, {
     saveRead(got.filter(g => !g.bad)); m.saved = { ...m.saved, log: true }; keepChat(); ui.tab = 'day'; draw(); scrollTo(0, 0);
   },
   // The link opens Claude by itself; the copy has to start in the same tap
-  out: b => { if (ui.q.trim()) ui.sent = ''; ui.asked = ui.q.trim() || ui.asked || START[0]; const past = ui.chat.length ? `\n\nOur chat so far\n${ui.chat.map(m => `${m.role === 'user' ? 'Me' : 'You'}: ${m.text}`).join('\n\n')}` : ''; DO.copy(b, `${rules()}${past}\n\nMy question: ${ui.asked}`); },
+  out: b => { if (ui.q.trim()) ui.sent = ''; ui.asked = ui.q.trim() || ui.asked || START[0]; const past = ui.chat.length && !room ? `\n\nOur chat so far\n${ui.chat.map(m => `${m.role === 'user' ? 'Me' : 'You'}: ${m.text}`).join('\n\n')}` : ''; DO.copy(b, `${again()}${rules()}${past}\n\nMy question: ${ui.asked}`); },
   bring: () => {
     let t = ui.got.trim(); if (!t) { $('#got').focus(); return; }
     // Copied without its block marks: whatever reads as a target still counts
     const a = L.readAnswer(t); if (!a.targets && !a.log && !a.off) { const good = L.readTargets(plan(), S.days, t).filter(g => !g.bad); if (good.length) t += `\n\n\`\`\`targets\n${good.map(g => `${plan().sessions[g.k].name} ${g.ex.name} ${L.write(g.sets, g.ex.unit)}`).join('\n')}\n\`\`\``; }
     ui.chat.push({ role: 'user', text: ui.asked || ui.q.trim() || 'My question', ...(ui.sent ? { sent: ui.sent } : {}) }, { role: 'assistant', text: t, date: ui.date, k: sessionId() }); ui.got = ui.asked = ui.sent = ui.q = ui.err = ''; keepChat(); draw(); [...document.querySelectorAll('.it')].at(-1).scrollIntoView({ block: 'start' });
   },
+  room: () => { const { url, bad } = L.readRoom(ui.room ?? ''); ui.roomBad = bad ?? ''; if (url) { room = url; ui.room = ''; try { localStorage.setItem(ROOM, url); } catch { /* until the app closes */ } } draw(); if (url) $('#roombox').open = true; else $('#room').focus({ preventScroll: true }); },
+  unroom: () => { room = ''; try { localStorage.removeItem(ROOM); } catch { /* nothing kept */ } draw(); },
   key: () => { const k = $('#key').value.trim(); ui.err = claude.setKey(k) ? '' : 'That doesn’t look like a Claude API key. It starts with sk-ant-.'; if (!ui.err) can = 'key'; draw(); scrollTo(0, 0); },
   unkey: () => { claude.setKey(''); can = ''; draw(); },
 });
@@ -447,7 +455,7 @@ const text = k => e => save({ [k]: e.value }), IN = {
   v: e => { const id = e.dataset.id, x = pick(id), t = L.target(x.ex, S.days, sessionId(), ui.date, { variant: e.value, count: Math.max(x.count, 1), mode: mode() }); ui.open = ui.more = id; saveSets(id, x.sets.map((s, i) => s.done ? s : { ...(t.sets[i] ?? t.sets.at(-1)), done: false }), { v: e.value }); draw(); if (e.value === L.OTHER) $(`#vn-${id}`)?.focus({ preventScroll: true }); },
   vname: e => { const id = e.dataset.id, x = pick(id); ui.open = ui.more = id; saveSets(id, x.sets, { v: L.nameMachine(x.ex, {}, e.value) }); },
   aims: e => { ui.aims = e.value; $('#aimsay').innerHTML = viewAims(); }, back: e => { ui.back = e.value; $('#backsay').innerHTML = viewBack(); },
-  newname: e => { ui.name = e.value; }, q: e => { ui.q = e.value; }, got: e => { ui.got = e.value; },
+  newname: e => { ui.name = e.value; }, room: e => { ui.room = e.value; }, q: e => { ui.q = e.value; }, got: e => { ui.got = e.value; },
   paste: e => { ui.paste = e.value; const got = readAll(); $('#read').innerHTML = viewRead(got, got.filter(g => !g.bad)); },
 };
 document.addEventListener('click', e => { const b = e.target.closest('[data-do]'); if (b && !b.disabled) DO[b.dataset.do](b); if (plan() && resting()) { wakeSound(); if (lock === false) lock = null; } });

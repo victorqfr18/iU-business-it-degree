@@ -338,6 +338,11 @@ ${Object.values(s).map(x => `${x.name}${x.min ? `, about ${x.min} min` : ''}${x.
 
 ${brief(plan, days, date)}`;
 }
+// The link to a chat or a project in Claude, and nothing else: it ends up behind a button
+export function readRoom(text) {
+  const m = text.match(/(?:^|\s|\/\/)claude\.ai\/(chat|project)\/([0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12})(?![\w-])/i); if (m) return { url: `https://claude.ai/${m[1].toLowerCase()}/${m[2].toLowerCase()}` };
+  return { bad: /claude\.ai\/share\//i.test(text) ? 'That’s a link to a shared copy, which can’t be written in. Use the address of the chat itself: it starts with claude.ai/chat/.' : 'That isn’t a link to a Claude chat. It starts with claude.ai/chat/.' };
+}
 // What Claude wrote, and the blocks in it that can be saved. A block that isn't finished yet is left out of both
 export function readAnswer(text) {
   const out = { say: '', targets: '', log: '', off: '' };
