@@ -27,6 +27,17 @@ export function write(sets, unit) {
 export const USUAL = 'Usual', OTHER = 'Other machine';
 // The versions that are only compared with themselves. Stack numbers differ between machines, so every machine has an "other".
 export const versions = ex => ex.pin ? [...(ex.variants ?? [USUAL]), OTHER] : ex.variants;
+// One you named yourself is kept as "Other machine: its name", so it can never be taken for one of the plan's
+const NAMED = OTHER + ': ', tidy = t => String(t ?? '').replace(/\s+/g, ' ').trim().slice(0, 40).trim();
+export const isOther = v => v === OTHER || !!v?.startsWith(NAMED);
+export const machine = v => v?.startsWith(NAMED) ? v.slice(NAMED.length) : v ?? '';
+// The ones you named for this exercise, last used first
+export const others = (days, id, before = '9999') => [...new Set(history(days, id, { before, withDeload: true }).map(h => h.v).filter(v => v !== OTHER && isOther(v)))];
+// What a typed name stands for: one that's already there, however it's written, or a new one
+export function nameMachine(ex, days, text) {
+  const n = tidy(text), is = v => machine(v).toLowerCase() === n.toLowerCase();
+  return n ? [...(versions(ex) ?? []), ...others(days, ex.id)].find(is) ?? NAMED + n : OTHER;
+}
 
 // Every time an exercise was done, newest first. A deload is left out: it isn't a real comparison.
 export function history(days, id, { before = '9999', variant, session, withDeload = false } = {}) {
@@ -35,7 +46,7 @@ export function history(days, id, { before = '9999', variant, session, withDeloa
     const e = d?.work?.ex?.[id], sets = doneSets(e);
     if (!sets.length || date >= before || (session && d.work.plan !== session)) continue;
     if (d.work.mode === 'deload' && !withDeload) continue;
-    if (variant && (e.v ? e.v !== variant : variant === OTHER)) continue;   // no machine noted: taken as one of the usual ones
+    if (variant && (e.v ? e.v !== variant : isOther(variant))) continue;   // no machine noted: taken as one of the usual ones
     out.push({ date, sets, note: e.note, v: e.v, plan: d.work.plan });
   }
   return out.sort((a, b) => a.date < b.date ? 1 : -1);
@@ -43,7 +54,7 @@ export function history(days, id, { before = '9999', variant, session, withDeloa
 // Same session first, because the order changes the result. Otherwise the last time it was done anywhere.
 export function last(days, ex, session, before, variant) {
   return history(days, ex.id, { before, variant, session })[0] ?? history(days, ex.id, { before, variant })[0]
-    ?? (ex.last ? { date: null, sets: ex.last } : null);
+    ?? (ex.last && !isOther(variant) ? { date: null, sets: ex.last } : null);
 }
 
 /* ---------- what to do next ---------- */
@@ -74,7 +85,7 @@ export function next(ex, sets, count = ex.sets, above = kg => up(ex, kg)) {
 export function target(ex, days, session, date, { variant, count = ex.sets, mode = 'full' } = {}) {
   const prev = last(days, ex, session, date, variant);
   if (ex.extra) return { sets: prev ? prev.sets.map(s => ({ kg: s.kg ?? null, r: s.r })) : Array.from({ length: count }, () => ({ kg: null, r: ex.lo })), up: false, why: '', prev };
-  const own = ex.next && variant !== OTHER && !history(days, ex.id, { before: date, variant, session }).some(h => h.date > ex.next.from) && (!variant || !ex.next.v || ex.next.v === variant);
+  const own = ex.next && !isOther(variant) && !history(days, ex.id, { before: date, variant, session }).some(h => h.date > ex.next.from) && (!variant || !ex.next.v || ex.next.v === variant);
   const fit = l => Array.from({ length: count }, (_, i) => ({ ...(l[i] ?? l.at(-1)) }));
   const above = kg => up(ex, kg, days, variant);
   let t = own ? { sets: fit(ex.next.sets), up: !!ex.next.up, why: ex.next.why ?? '' } : next(ex, prev?.sets, count, above);
@@ -280,7 +291,7 @@ export function brief(plan, days, date) {
 // Which version to expect: the last one used, but never "other machine" by itself
 export function version(ex, days, session, before) {
   if (!versions(ex)) return undefined; if (!ex.variants) return USUAL;
-  return history(days, ex.id, { before }).filter(h => h.v && h.v !== OTHER).sort((a, b) => (b.plan === session) - (a.plan === session))[0]?.v ?? ex.next?.v ?? ex.variants[0];
+  return history(days, ex.id, { before }).filter(h => h.v && !isOther(h.v)).sort((a, b) => (b.plan === session) - (a.plan === session))[0]?.v ?? ex.next?.v ?? ex.variants[0];
 }
 export const DM = { day: 'numeric', month: 'short' };
 export const MODES = { full: 'Full session', short: 'Short on time', shorter: 'Very short on time', ill: 'Tired or ill: one set fewer', deload: 'Deload' };
