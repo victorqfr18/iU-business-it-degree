@@ -1,0 +1,73 @@
+// The plan: build one from nothing, from a starter, or by pasting text. This is the part Gym log leaves to a chat.
+import { L, T, S, ui, set, esc, move, today, store, savePlan, say, openSheet, closeSheet, head, icon, stepper, copy, hooks, $, items, saveSession } from './state.js';
+import { STARTERS, COLOURS, MUSCLES, GEAR, MOVES } from './moves.js';
+const NAMES = ['Monday', 'Tuesday', 'Wednesday', 'Thursday', 'Friday', 'Saturday', 'Sunday'], cap = t => t[0].toUpperCase() + t.slice(1);
+const dayBy = (p, id) => p.days.find(d => d.id === id);
+
+export function view() {
+  const p = S.plan, v = L.planVolume(S), max = Math.max(1, ...Object.values(v)), off = (p.deloads ?? []).filter(d => d.to >= today());
+  return `${head('Plan')}<section class="block"><label>Name<input id="planname" data-in="planname" maxlength="60" autocomplete="off" value="${esc(p.name)}"></label></section>
+  ${p.days.map(d => `<section class="planday"><header data-c="${d.colour}"><h2>${esc(d.name)}</h2><button data-do="sheet" data-sheet="day" data-id="${d.id}" id="pd-${d.id}">Edit</button></header><ol class="list sort" data-sort="plan:${d.id}">${d.ex.map(x => { const m = move(x.id); return `<li class="ex" id="p-${d.id}-${x.id}"><button data-do="sheet" data-sheet="slot" data-id="${d.id}/${x.id}"><b>${esc(m.name)}</b><span>${x.sets} × ${T.range(x, m)}</span></button><button class="grip" id="pg-${d.id}-${x.id}" aria-label="Move ${esc(m.name)}: drag, or use the arrow keys">${icon('grip')}</button></li>`; }).join('')}</ol><button class="quiet plus" data-do="sheet" data-sheet="find" data-for="${d.id}" id="add-${d.id}">${icon('plus')}Add an exercise</button></section>`).join('')}
+  <section class="block"><button data-do="newday" id="newday">Add a session</button></section>
+  <section class="block"><h2>Your week</h2><p class="soft">Miss a day and the plan moves along: no session is ever skipped.</p><div class="weekset">${p.week.map((w, i) => `<label><span>${NAMES[i]}</span><select id="wd-${i}" data-in="weekday" data-i="${i}"><option value="-">Rest</option>${p.days.map(d => `<option value="${d.id}" ${w === d.id ? 'selected' : ''}>${esc(d.name)}</option>`).join('')}<option value="class" ${w === 'class' ? 'selected' : ''}>${esc(set().className)}</option></select></label>`).join('')}</div></section>
+  <section class="block"><h2>What it trains</h2><ul class="bars">${MUSCLES.filter(m => v[m]).map(m => `<li><span>${cap(m)}</span><div><i style="width:${v[m] / max * 100}%"></i></div><b>${v[m]}</b></li>`).join('')}</ul><p class="soft">Sets a week. Most people grow on 6 to 20 for each muscle.</p></section>
+  <section class="block"><h2>Deload</h2>${off.length ? off.map(d => `<p>${L.show(d.from)} to ${L.show(d.to)}: same weights, fewer sets.</p>`).join('') + '<button data-do="nodeload" id="nodeload">Cancel the deload</button>' : '<p class="soft">A lighter week every couple of months, or when three lifts drop at once. Progress tells you when.</p><button data-do="deload" id="deloadnow">Make the next seven days a deload</button>'}</section>
+  <section class="block"><button data-do="copyplan" id="copyplan">Copy the plan as text</button><button data-do="sheet" data-sheet="newplan" id="other">Switch to another plan</button></section>`;
+}
+export const starters = () => `<div class="cards">${STARTERS.map((s, i) => `<button class="card" data-do="starter" data-k="${s.key}" id="st-${s.key}" data-c="${COLOURS[i]}"><b>${s.name}</b><i>${s.per}</i><span>${s.why}</span></button>`).join('')}</div>`;
+const readPlan = () => T.readPlan(S, ui.planText ?? '');
+export function planOut() {
+  if (!(ui.planText ?? '').trim()) return ''; const r = readPlan(); if (r.bad) return `<p class="warn">${esc(r.bad)}</p>`;
+  const all = { ...S, moves: { ...S.moves, ...r.moves } }; return `<ul class="read">${r.plan.days.map(d => `<li><b>${esc(d.name)}</b> ${d.ex.map(x => `${esc(L.moveOf(all, x.id).name)} ${x.sets} × ${T.range(x, L.moveOf(all, x.id))}`).join(', ')}</li>`).join('')}${r.unsure.map(u => `<li class="warn">${esc(u.name)}: ${u.now === 'New exercise' ? 'not in the library, so it’s added as your own' : `taken as ${esc(u.now)}`}</li>`).join('')}</ul><button class="main" data-do="useplan" id="useplan">Use this plan</button>`;
+}
+export const pasteBox = () => `<label>Your plan, as text<textarea id="plantext" data-in="plantext" rows="7" placeholder="Upper A&#10;Bench press 3 x 6-8&#10;Cable row 3 x 8-12&#10;&#10;Lower A&#10;Squat 3 x 5&#10;Plank 2 x 30-60 s">${esc(ui.planText ?? '')}</textarea></label><div id="planout">${planOut()}</div>`;
+
+export const sheets = {
+  newplan: () => ({ title: 'Another plan', body: `<p class="soft">Your results stay. An exercise in both plans keeps its history.</p>${starters()}<h3>Or paste one</h3>${pasteBox()}` }),
+  day: () => { const d = L.dayOf(S, ui.arg); if (!d) return null; return { title: d.name, body: `<label>Name<input id="dayname" data-in="dayname" data-id="${d.id}" maxlength="60" autocomplete="off" value="${esc(d.name)}"></label><fieldset><legend>Colour</legend><div class="colours">${COLOURS.map(c => `<button data-do="daycolour" data-id="${d.id}" data-v="${c}" data-c="${c}" id="c-${c}" aria-label="${c}" aria-pressed="${c === d.colour}"></button>`).join('')}</div></fieldset><button data-do="copyday2" data-id="${d.id}" id="copyday2">Make a copy</button>${S.plan.days.length > 1 ? `<button class="danger" data-do="delday" data-id="${d.id}" id="delday">Remove this session</button>` : ''}` }; },
+  slot: () => {
+    const [d, id] = ui.arg.split('/'), x = L.dayOf(S, d)?.ex.find(y => y.id === id); if (!x) return null; const m = move(id), hold = L.timed(m), at = `data-id="${ui.arg}"`, own = id.startsWith('x-');
+    return { title: m.name, body: `<div class="pair"><span>Sets</span>${stepper('ps', x.sets, 'slotsets', '', at)}</div><div class="pair"><span>${hold ? 'From, seconds' : 'Reps from'}</span>${stepper('pl', x.lo, 'slotlo', '', at)}</div><div class="pair"><span>${hold ? 'To, seconds' : 'Reps to'}</span>${stepper('ph', x.hi, 'slothi', '', at)}</div><div class="pair"><span>Rest</span>${stepper('pr', L.clock(L.restFor(S, x)), 'slotrest', '', at)}</div>
+    <p class="soft">When every set reaches ${x.hi}, the next session goes up ${hold ? 'by 5 seconds' : m.gear === 'machine' || m.gear === 'cable' ? 'one pin' : `${L.stepOf(S, m)} kg`}.</p><label>A reminder for yourself<input id="slotcue" data-in="slotcue" data-id="${ui.arg}" maxlength="200" autocomplete="off" placeholder="Pause at the bottom" value="${esc(x.cue)}"></label>
+    <label class="tick"><input type="checkbox" id="slotfirst" data-in="slotfirst" data-id="${ui.arg}" ${x.first ? 'checked' : ''}>Drop it first when I’m short on time</label>
+    ${own ? moveForm(m) : ''}<div class="row2 in"><button data-do="sheet" data-sheet="find" data-for="swap:${ui.arg}" id="swapslot">Swap for another</button><button class="danger" data-do="delslot" data-id="${ui.arg}" id="delslot">Remove</button></div><button class="quiet" data-do="sheet" data-sheet="exercise" data-id="${id}" data-push="1" id="toex">Results and records</button>` };
+  },
+  find: () => ({ title: 'Choose an exercise', body: `<label class="sr" for="find">Search</label><input id="find" data-in="find" type="search" autocomplete="off" placeholder="Name or muscle" value="${esc(ui.find)}"><div id="found">${found()}</div>` }),
+};
+const moveForm = m => `<fieldset><legend>Your own exercise</legend><label>Kind<select id="mgear" data-in="mgear" data-id="${m.id}">${Object.entries(GEAR).map(([k, n]) => `<option value="${k}" ${k === m.gear ? 'selected' : ''}>${n}</option>`).join('')}</select></label><label>Main muscle<select id="mmain" data-in="mmain" data-id="${m.id}"><option value="">Not set</option>${MUSCLES.map(x => `<option ${x === m.main ? 'selected' : ''}>${x}</option>`).join('')}</select></label></fieldset>`;
+export function found() {
+  const q = ui.find.trim(), f = ui.arg?.for ?? '', have = new Set(f === 'session' ? items().map(x => x.id) : L.dayOf(S, f.replace(/^swap:/, '').split('/')[0])?.ex.map(x => x.id) ?? []), old = f.startsWith('swap:') ? move(f.split('/')[1]) : null;
+  let l = q ? T.search(S, q) : old ? L.standIns(S, old.id).map(x => x.m) : L.allMoves(S).slice().sort((a, b) => L.history(S, b.id).length - L.history(S, a.id).length); const total = l.length; l = l.filter(m => !have.has(m.id)).slice(0, 40);
+  const exact = L.allMoves(S).some(m => m.name.toLowerCase() === q.toLowerCase());
+  return `<div class="cards">${l.map(m => `<button class="card slim" data-do="pickmove" data-id="${m.id}" id="mv-${m.id}"><b>${esc(m.name)}</b><span>${[GEAR[m.gear], m.main].filter(Boolean).join(', ')}</span></button>`).join('')}</div>${q && !exact ? `<button data-do="ownmove" id="ownmove">Add “${esc(q)}” as my own</button>` : total ? '' : ''}`;
+}
+
+const slot = (p, at) => { const [d, id] = at.split('/'); return dayBy(p, d).ex.find(x => x.id === id); }, edit = (b, f) => { savePlan(p => f(slot(p, b.dataset.id)), 'Plan changed', `slot-${b.dataset.id}`); hooks.sheet(); }, base = m => (L.timed(m) ? { sets: 2, lo: 30, hi: 60 } : L.heavy({}, m) ? { sets: 3, lo: 6, hi: 10 } : { sets: 3, lo: 10, hi: 15 });
+export function usePlan(plan, moves = {}) { const p = JSON.parse(JSON.stringify({ name: plan.name, days: plan.days, week: plan.week })); store.save({ plan: p, targets: {}, moves: { ...S.moves, ...moves } }, 'Plan changed'); Object.assign(ui, { pick: {}, set: {}, ex: '', live: '' }); closeSheet(); }
+export const actions = {
+  starter(b) { const s = STARTERS.find(x => x.key === b.dataset.k), first = !S.plan; usePlan(s); ui.tab = first ? 'train' : 'plan'; hooks.draw(); scrollTo(0, 0); say(`${s.name} is your plan now`, !first); },
+  useplan() { const r = readPlan(); if (r.bad) return; const first = !S.plan; usePlan(r.plan, r.moves); ui.planText = ''; ui.tab = first ? 'train' : 'plan'; hooks.draw(); scrollTo(0, 0); say('That’s your plan now', !first); },
+  slotsets: b => edit(b, x => { x.sets = Math.max(1, Math.min(12, x.sets + +b.dataset.n)); }), slotlo: b => edit(b, x => { const by = x.lo > 20 || (x.lo === 20 && +b.dataset.n > 0 && x.hi > 25) ? 5 : 1; x.lo = Math.max(1, x.lo + by * +b.dataset.n); x.hi = Math.max(x.hi, x.lo); }), slothi: b => edit(b, x => { const by = x.hi > 25 || (x.hi === 25 && +b.dataset.n > 0) ? 5 : 1; x.hi = Math.max(1, x.hi + by * +b.dataset.n); x.lo = Math.min(x.lo, x.hi); }),
+  slotrest(b) { const id = b.dataset.id.split('/')[1], to = Math.max(15, Math.min(600, L.restFor(S, slot(S.plan, b.dataset.id)) + 15 * +b.dataset.n)); store.save({ set: { ...S.set, rest: { ...S.set?.rest, [id]: to } } }); hooks.sheet(); },
+  delslot(b) { const [d, id] = b.dataset.id.split('/'); savePlan(p => { const x = dayBy(p, d); x.ex = x.ex.filter(y => y.id !== id); }, `${move(id).name} removed`); closeSheet(); hooks.draw(); say(`${move(id).name} removed`, true); },
+  pickmove(b) {
+    const id = b.dataset.id, f = ui.arg.for, m = move(id); ui.find = '';
+    if (f === 'session') { saveSession(s => { s.ex[id] = { sets: [], ...s.ex[id], add: true }; delete s.ex[id].skip; const l = items().map(x => x.id).filter(x => x !== id); s.order = [...l, id]; }, `${m.name} added`); ui.live = ui.date; closeSheet(); hooks.draw(); say(`${m.name} added to today`, true); return; }
+    savePlan(p => { if (f.startsWith('swap:')) { const [d, old] = f.slice(5).split('/'), l = dayBy(p, d).ex, i = l.findIndex(x => x.id === old), was = move(old); l[i] = { ...(L.timed(was) === L.timed(m) ? { sets: l[i].sets, lo: l[i].lo, hi: l[i].hi } : base(m)), id }; } else dayBy(p, f).ex.push({ id, ...base(m) }); }, `${m.name} added`);
+    if (f.startsWith('swap:')) closeSheet(); else openSheet('slot', `${f}/${id}`); hooks.draw(); say(`${m.name} added`, true);
+  },
+  ownmove() { const name = ui.find.trim(); if (!name) return; const m = T.invent(name); while (L.allMoves(S).some(x => x.id === m.id)) m.id += '-2'; store.save({ moves: { ...S.moves, [m.id]: m } }); actions.pickmove({ dataset: { id: m.id } }); },
+  newday() { let id; savePlan(p => { let n = p.days.length + 1; while (p.days.some(d => d.id === `d${n}`)) n++; id = `d${n}`; p.days.push({ id, name: `Session ${p.days.length + 1}`, colour: COLOURS[p.days.length % COLOURS.length], ex: [] }); const free = p.week.indexOf('-'); if (free >= 0) p.week[free] = id; }, 'Session added'); openSheet('day', id); hooks.draw(); },
+  copyday2(b) { savePlan(p => { let n = p.days.length + 1; while (p.days.some(d => d.id === `d${n}`)) n++; const d = dayBy(p, b.dataset.id); p.days.splice(p.days.indexOf(d) + 1, 0, { ...JSON.parse(JSON.stringify(d)), id: `d${n}`, name: `${d.name} copy`.slice(0, 60), colour: COLOURS[(COLOURS.indexOf(d.colour) + 1) % COLOURS.length] }); }, 'Session copied'); closeSheet(); hooks.draw(); say('Copied. Give it a day in your week below', true); },
+  daycolour(b) { savePlan(p => { dayBy(p, b.dataset.id).colour = b.dataset.v; }, 'Colour changed', 'colour'); hooks.sheet(); }, delday(b) { const n = L.dayOf(S, b.dataset.id).name; savePlan(p => { p.days = p.days.filter(d => d.id !== b.dataset.id); p.week = p.week.map(w => (w === b.dataset.id ? '-' : w)); if (!p.week.some(w => p.days.some(d => d.id === w))) p.week[0] = p.days[0].id; }, `${n} removed`); closeSheet(); hooks.draw(); say(`${n} removed. Its results stay`, true); },
+  nodeload() { savePlan(p => { p.deloads = p.deloads.filter(d => d.to < today()); }, 'Deload cancelled'); }, copyplan: () => copy(T.planText(S), 'Plan copied'),
+  sortedPlan(d, ids) { savePlan(p => { const x = dayBy(p, d); x.ex = L.inOrder(x.ex, ids); }, 'Order changed'); },
+};
+const quiet = f => { hooks.quiet = true; f(); hooks.quiet = false; }, own = (e, k) => { const m = move(e.target.dataset.id); store.save({ moves: { ...S.moves, [m.id]: { ...m, [k]: e.target.value } } }); };
+export const inputs = {
+  planname: e => quiet(() => { const v = e.target.value.trim(); if (v) savePlan(p => { p.name = v; }); }), dayname: e => quiet(() => { const v = e.target.value.trim(); if (v) savePlan(p => { dayBy(p, e.target.dataset.id).name = v; }); }),
+  weekday(e) { const i = +e.target.dataset.i, v = e.target.value; const next = S.plan.week.with(i, v); if (!next.some(w => L.dayOf(S, w))) { say('One day of the week needs a session'); hooks.draw(); return; } savePlan(p => { p.week = next; }, 'Week changed'); },
+  slotcue: e => quiet(() => savePlan(p => { slot(p, e.target.dataset.id).cue = e.target.value; })), slotfirst: e => savePlan(p => { const x = slot(p, e.target.dataset.id); if (e.target.checked) x.first = 1; else delete x.first; }), mgear: e => own(e, 'gear'), mmain: e => own(e, 'main'),
+  find(e) { ui.find = e.target.value; $('#found').innerHTML = found(); }, plantext(e) { ui.planText = e.target.value; $('#planout').innerHTML = planOut(); },
+};
+export { MOVES };

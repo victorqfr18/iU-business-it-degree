@@ -2,6 +2,7 @@
 # Notes:      https://victorqfr18.github.io/iU-business-it-degree/
 # Flashcards: https://victorqfr18.github.io/iU-business-it-degree/flashcards/
 # Gym log:    https://victorqfr18.github.io/iU-business-it-degree/gym/
+# Topset:     https://victorqfr18.github.io/iU-business-it-degree/topset/
 name: Deploy Notes and Flashcards to GitHub Pages
 
 on:
@@ -11,6 +12,7 @@ on:
       - "notes-checklist/**"
       - "flashcards/**"
       - "gym/**"
+      - "topset/**"
       - ".github/workflows/pages.yml"
   workflow_dispatch:
 
@@ -41,6 +43,8 @@ jobs:
           cp -r flashcards _site/flashcards
           cp -r gym _site/gym
           rm -rf _site/gym/tests
+          cp -r topset _site/topset
+          rm -rf _site/topset/tests
       - uses: actions/upload-pages-artifact@v3
         with:
           path: _site
