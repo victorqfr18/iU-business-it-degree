@@ -19,7 +19,7 @@ const sessionId = () => (started() ? D().work.plan : null) ?? ui.pick[ui.date] ?
 const mode = () => D().work?.mode ?? (L.period(plan(), ui.date, 'deload') ? 'deload' : 'full');
 const lifting = () => started() || !D().off && (ui.lift === ui.date || !!plan().sessions[planned()]);
 function exercise(ex) {
-  const e = D().work?.ex?.[ex.id], v = e?.v ?? (D().work?.away && ex.pin ? L.OTHER : L.version(ex, S.days, sessionId(), ui.date));
+  const e = D().work?.ex?.[ex.id], v = e?.v ?? (D().work?.away && ex.pin ? L.others(S.days, ex.id, ui.date)[0] ?? L.OTHER : L.version(ex, S.days, sessionId(), ui.date));
   const count = L.setsToday(ex, mode()), t = L.target(ex, S.days, sessionId(), ui.date, { variant: v, count: Math.max(count, 1), mode: mode() });
   const sets = e?.sets ?? t.sets.map(s => ({ ...s, done: false }));
   return { ex, e, v, count: e?.sets ? sets.length : count, t, sets, done: L.doneSets(e), full: count === 0 && !e?.sets || sets.length > 0 && sets.every(s => s.done) };
@@ -61,19 +61,25 @@ function viewLift() {
 }
 const known = id => { const mine = plan().sessions[id].ex.map(e => e.name), own = Object.values(S.days).flatMap(d => Object.values(d?.work?.ex ?? {})).map(e => e?.name).filter(Boolean); return [...new Set([...own, ...Object.values(plan().sessions).flatMap(s => s.ex.map(e => e.name))])].filter(n => !mine.includes(n)); };
 const verdict = x => L.compare(x.ex, x.done, x.t.prev?.sets) === 1 && mode() !== 'deload' ? ' <em>better</em>' : '';
+const machines = ({ ex, v }) => { const l = L.versions(ex), mine = L.others(S.days, ex.id); return [...new Set([...l.filter(n => n !== L.OTHER), ...(L.isOther(v) && v !== L.OTHER ? [v] : []), ...mine, ...l.filter(n => n === L.OTHER)])]; };
+// Its name can be typed or corrected until it has been used on another day. Then it's picked from the list
+function viewName({ ex, v }) {
+  const id = `vn-${ex.id}`, typing = document.activeElement?.id === id ? document.activeElement.value : null, used = v !== L.OTHER && Object.keys(S.days).some(d => d !== ui.date && S.days[d]?.work?.ex?.[ex.id]?.v === v);
+  return typing !== null || L.isOther(v) && !used ? `<label>Which machine is it?<input id="${id}" data-in="vname" data-id="${ex.id}" maxlength="40" autocomplete="off" placeholder="For example Technogym" value="${esc(typing ?? (v === L.OTHER ? '' : L.machine(v)))}"></label>` : '';
+}
 function viewOpen(x) {
   const { ex, t, sets, v, e } = x, id = ex.id, stall = mode() === 'deload' ? null : L.stalled(ex, S.days, sessionId(), ui.date, v), old = e?.note ? '' : L.history(S.days, id, { before: ui.date, variant: v, withDeload: true }).find(h => h.note)?.note;
   const range = mode() === 'deload' || ex.extra ? '' : `${ex.lo}–${ex.hi} ${ex.unit === 's' ? 'seconds' : 'reps'}${ex.per ? ` per ${ex.per}` : ''}.`;
   return `<li class="open" id="l-${id}"><div class="name"><h2>${esc(ex.name)}</h2>${grip(ex)}</div>
-  <p class="was">${t.prev ? `Last time <b>${esc(L.write(t.prev.sets, ex.unit))}</b>${t.prev.date ? `, ${L.show(t.prev.date, L.DM)}` : ''}${ex.variants && !t.prev.v && t.prev.date ? ', machine not noted' : ''}` : v === L.OTHER ? 'First time on this machine' : 'First time'}</p>
+  <p class="was">${t.prev ? `Last time <b>${esc(L.write(t.prev.sets, ex.unit))}</b>${t.prev.date ? `, ${L.show(t.prev.date, L.DM)}` : ''}${ex.variants && !t.prev.v && t.prev.date ? ', machine not noted' : ''}` : L.isOther(v) ? 'First time on this machine' : 'First time'}</p>
   <p class="note">${esc([range, ex.cue, t.why].filter(Boolean).join(' '))}${old ? `<br>Your note: ${esc(old)}` : ''}</p>${stall ? `<p class="warn">${esc(stall.text)}</p>` : ''}
   <ol class="sets">${sets.map((s, i) => `<li class="${s.done ? 'done' : ''}">${ex.unit ? `<span class="n">Set ${i + 1}</span>` : `<input id="w-${id}-${i}" data-in="w" data-id="${id}" data-i="${i}" inputmode="decimal" autocomplete="off" value="${s.kg ?? ''}" placeholder="kg" aria-label="Set ${i + 1}, weight in kg"><span class="x" aria-hidden="true">×</span>`}
     <div class="st"><button data-do="rep" data-id="${id}" data-i="${i}" data-n="${ex.unit === 's' ? -5 : -1}" id="m-${id}-${i}" aria-label="Fewer">−</button><input id="r-${id}-${i}" data-in="r" data-id="${id}" data-i="${i}" inputmode="numeric" autocomplete="off" value="${s.r}" aria-label="Set ${i + 1}, ${ex.unit === 's' ? 'seconds' : 'reps'}"><button data-do="rep" data-id="${id}" data-i="${i}" data-n="${ex.unit === 's' ? 5 : 1}" id="p-${id}-${i}" aria-label="More">+</button></div>
     <button class="ok" data-do="set" data-id="${id}" data-i="${i}" id="t-${id}-${i}" aria-pressed="${!!s.done}" aria-label="Set ${i + 1} done"><svg viewBox="0 0 24 24"><path d="M5 12.5l5 5L19 7"/></svg></button>${i === sets.length - 1 || s.fail ? `<label class="tick fail"><input type="checkbox" id="f-${id}-${i}" data-in="fail" data-id="${id}" data-i="${i}" ${s.fail ? 'checked' : ''} aria-label="Set ${i + 1} to failure">To failure</label>` : ''}</li>`).join('')}</ol>
-  <p class="warn" id="odd" ${oddOf(x) ? '' : 'hidden'}>${esc(oddOf(x))}</p>
+  ${viewHold(x)}<p class="warn" id="odd" ${oddOf(x) ? '' : 'hidden'}>${esc(oddOf(x))}</p>
   ${!x.full && after(id) ? `<button class="quiet" data-do="later" data-id="${id}">Busy? Do it later</button>` : ''}
-  <details class="more" id="more" data-id="${id}" ${ui.more === id ? 'open' : ''}><summary>${L.versions(ex) && v !== L.USUAL ? `${esc(v)}, sets, rest, note` : L.versions(ex) ? 'Machine, sets, rest, note' : 'Sets, rest, note'}</summary><div class="form">
-    ${L.versions(ex) ? `<label>Machine<select id="v-${id}" data-in="v" data-id="${id}">${L.versions(ex).map(n => `<option ${n === v ? 'selected' : ''}>${esc(n)}</option>`).join('')}</select></label>` : ''}
+  <details class="more" id="more" data-id="${id}" ${ui.more === id ? 'open' : ''}><summary>${v === L.OTHER ? 'Name this machine, sets, rest, note' : L.versions(ex) && v !== L.USUAL ? `${esc(L.machine(v))}, sets, rest, note` : L.versions(ex) ? 'Machine, sets, rest, note' : 'Sets, rest, note'}</summary><div class="form">
+    ${L.versions(ex) ? `<label>Machine<select id="v-${id}" data-in="v" data-id="${id}">${machines(x).map(n => `<option value="${esc(n)}" ${n === v ? 'selected' : ''}>${esc(L.machine(n))}</option>`).join('')}</select></label>${viewName(x)}` : ''}
     <div class="two"><button data-do="addset" data-id="${id}">Add a set</button><button data-do="dropset" data-id="${id}" ${sets.length < 2 || sets.at(-1).done ? 'disabled' : ''}>Remove a set</button></div>
     <div class="pause"><span>Rest after a set</span><div class="st"><button data-do="restby" data-id="${id}" data-n="-15" id="rl-${id}" aria-label="15 seconds less">−</button><output id="ro-${id}">${L.mmss(L.restFor(ex, S.plan.rest))}</output><button data-do="restby" data-id="${id}" data-n="15" id="rm-${id}" aria-label="15 seconds more">+</button></div></div>
     ${isExtra(id) && !x.done.length ? `<button data-do="dropex" data-id="${id}">Take this exercise out</button>` : ''}
@@ -187,7 +193,7 @@ function viewHistory() {
   ${n ? `<section><h2>Strength</h2><p>Against four weeks ago: ${[[tr.up, 'up'], [tr.same, 'the same'], [tr.down, 'down']].filter(([l]) => l.length).map(([l, w]) => `${l.length} ${w}`).join(', ')}.${tr.down.length && sl.length < 3 ? ` Down: ${esc(tr.down.join(', '))}.` : ''}</p>${sl.length > 2 ? `<p class="warn">${sl.length} lifts went down twice in a row: ${esc(sl.join(', '))}. If sleep or energy is low too, your plan says to deload early.</p>` : ''}</section>` : ''}
   ${[...Object.entries(plan().sessions), ...(extras.length ? [[undefined, { name: 'Extras', ex: extras }]] : [])].map(([k, s]) => `<section><h2>${esc(s.name)}</h2>${s.ex.map(ex => {
     const h = L.history(S.days, ex.id, { session: k, withDeload: true }), one = h[0];
-    const rows = h.slice(0, 12).map(r => { const then = h.find(q => q.date < r.date && (q.v ?? '') === (r.v ?? '') && S.days[q.date].work.mode !== 'deload'), c = S.days[r.date].work.mode === 'deload' ? 'deload' : then ? ['lower', 'same', 'better'][L.compare(ex, r.sets, then.sets) + 1] : ''; return `<li><button data-do="day" data-d="${r.date}">${L.show(r.date, L.DM)}</button><span>${esc(L.write(r.sets, ex.unit))}${r.v && r.v !== L.USUAL ? ` <small>${esc(r.v)}</small>` : ''}${r.note ? ` <small>${esc(r.note)}</small>` : ''}</span><em class="${c}">${c}</em></li>`; });
+    const rows = h.slice(0, 12).map(r => { const then = h.find(q => q.date < r.date && (q.v ?? '') === (r.v ?? '') && S.days[q.date].work.mode !== 'deload'), c = S.days[r.date].work.mode === 'deload' ? 'deload' : then ? ['lower', 'same', 'better'][L.compare(ex, r.sets, then.sets) + 1] : ''; return `<li><button data-do="day" data-d="${r.date}">${L.show(r.date, L.DM)}</button><span>${esc(L.write(r.sets, ex.unit))}${r.v && r.v !== L.USUAL ? ` <small>${esc(L.machine(r.v))}</small>` : ''}${r.note ? ` <small>${esc(r.note)}</small>` : ''}</span><em class="${c}">${c}</em></li>`; });
     return one ? `<details class="hist"><summary><b>${esc(ex.name)}</b><span>${esc(L.write(one.sets, ex.unit))}</span></summary><ol>${rows.join('')}</ol></details>` : `<p class="hist none"><b>${esc(ex.name)}</b><span>${ex.last ? esc(L.write(ex.last, ex.unit)) : 'Not logged yet'}</span></p>`; }).join('')}</section>`).join('')}
   ${classes.length ? `<section><h2>BJJ</h2><p class="note">${month} ${month === 1 ? 'class' : 'classes'} in four weeks</p><ul class="bjj">${classes.slice(0, 40).map(d => { const b = S.days[d].bjj; return `<li><button data-do="day" data-d="${d}">${L.show(d, L.DM)}</button><span>${esc(b.taught) || (b.stuck ? '' : 'No notes')}${b.stuck ? `<small>Struggled with: ${esc(b.stuck)}</small>` : ''}</span></li>`; }).join('')}</ul></section>` : ''}
   ${viewData()}`;
@@ -227,7 +233,9 @@ function draw() {
   for (const b of document.querySelectorAll('details.hist b')) if (shown.includes(b.closest('section').querySelector('h2').textContent + b.textContent)) b.closest('details').open = true;
   scrollTo(0, y);
   const e = f && document.getElementById(f); if (e && main.contains(e)) { e.focus({ preventScroll: true }); try { if (sel[0] != null) e.setSelectionRange(...sel); } catch { /* not a text field */ } }
-  if (ui.tab === 'history') chart(); clock();
+  if (ui.tab === 'history') chart();
+  if (hold && ui.tab === 'day' && !$('.hold.on')) hold = null;   // the set was ticked by hand, or something else was opened
+  clock();
 }
 // While you type, only what's around the field changes, never the field
 function live() {
@@ -248,9 +256,25 @@ function resting() {
 }
 // A phone only lets a page make a sound after a tap. "Ambient" plays along with your music and is quiet when the phone is on silent
 function wakeSound() { try { if (navigator.audioSession) navigator.audioSession.type = 'ambient'; sound ??= new (window.AudioContext ?? window.webkitAudioContext)(); if (sound.state !== 'running') sound.resume().catch(() => {}); } catch { /* no sound here: the colour still says it */ } }
-function beep() {
+function beep(times = [0, .22]) {
   if (sound?.state !== 'running') return;
-  for (const at of [0, .22]) { const o = sound.createOscillator(), g = sound.createGain(), t = sound.currentTime + at; o.frequency.value = 880; g.gain.setValueAtTime(0, t); g.gain.linearRampToValueAtTime(.5, t + .01); g.gain.setValueAtTime(.5, t + .12); g.gain.linearRampToValueAtTime(0, t + .15); o.connect(g).connect(sound.destination); o.start(t); o.stop(t + .16); }
+  for (const at of times) { const o = sound.createOscillator(), g = sound.createGain(), t = sound.currentTime + at; o.frequency.value = 880; g.gain.setValueAtTime(0, t); g.gain.linearRampToValueAtTime(.5, t + .01); g.gain.setValueAtTime(.5, t + .12); g.gain.linearRampToValueAtTime(0, t + .15); o.connect(g).connect(sound.destination); o.start(t); o.stop(t + .16); }
+}
+/* ---------- holding: a hang or a plank ---------- */
+// Five seconds to get in place, then it counts up. Both hands are busy, so sound says when to start and when the target is reached
+const LEAD = 5, inHold = () => (Date.now() - hold.from) / 1000;
+let hold = null, stopped = 0, side = null, ticks = null;
+const holdText = () => { const t = inHold(); return t < 0 ? [Math.ceil(-t), 'Get ready. Tap to cancel'] : [L.mmss(t), t < hold.goal ? `Target ${L.mmss(hold.goal)}. Tap to stop` : 'Target reached. Tap to stop']; };
+function viewHold({ ex, sets }) {
+  const i = sets.findIndex(s => !s.done); if (ex.unit !== 's' || i < 0 || ui.date !== today()) return '';
+  const on = hold?.id === ex.id && hold.i === i, [n, t] = on ? holdText() : [], second = side?.id === ex.id && side.i === i;
+  return `<button class="hold ${on ? 'on' : ''}" id="hold" data-do="hold" data-id="${ex.id}" data-i="${i}">${on ? `<b>${n}</b><span>${t}</span>` : second ? 'Start the other side' : sets.length > 1 ? `Start timer, set ${i + 1}` : 'Start timer'}</button>`;
+}
+function holding() {
+  if (!hold) { clearInterval(ticks); ticks = null; return; } const t = inHold(), b = $('.hold.on'); if (t > 900) { hold = null; draw(); return; }
+  if (t >= 0 && !hold.went) { hold.went = true; if (t < 2) beep([0]); } if (t >= hold.goal && !hold.rang) { hold.rang = true; if (t < hold.goal + 2) beep(); }
+  if (b) holdText().forEach((x, i) => { const e = b.children[i]; if (e.textContent !== String(x)) e.textContent = x; });
+  clock();
 }
 // The screen stays on while you rest, and a minute longer. false: the phone said no, so wait for the next tap
 async function stayOn(on) {
@@ -261,11 +285,11 @@ async function stayOn(on) {
 document.addEventListener('visibilitychange', () => { if (!document.hidden) { if (lock === false) lock = null; if (sound && sound.state !== 'running') sound.resume().catch(() => {}); clock(); } });
 function clock() {
   if (!plan()) return;
-  const r = resting(), nav = document.querySelector('nav'), over = r && r.left <= 0;
-  $('#rest').textContent = !r ? 'Today' : over ? `Go +${L.mmss(-r.left)}` : `Rest ${L.mmss(Math.ceil(r.left))}`;
+  const r = hold ? null : resting(), nav = document.querySelector('nav'), over = r && r.left <= 0;
+  $('#rest').textContent = hold ? inHold() < 0 ? 'Get ready' : `Hold ${L.mmss(inHold())}` : !r ? 'Today' : over ? `Go +${L.mmss(-r.left)}` : `Rest ${L.mmss(Math.ceil(r.left))}`;
   nav.classList.toggle('go', !!over && r.left > -60); nav.style.setProperty('--left', r && !over ? (r.left / r.whole).toFixed(3) : 0);
   if (over && r.left > -3 && before?.t === r.t && before.left > 0 && !document.hidden) beep();
-  before = r; stayOn(!!r && r.left > -60);
+  before = r; stayOn(!!hold || !!r && r.left > -60);
   const e = main.querySelector('[data-live=status]'); if (e) { const x = status(all()); if (e.textContent !== x) e.textContent = x; }
 }
 setInterval(() => { clock(); if (ui.at !== today()) { if (ui.date === ui.at) ui.date = today(); ui.at = today(); if (!typing()) draw(); } }, 1000);
@@ -318,6 +342,11 @@ const saveAims = good => { const t = {}; for (const g of good) (t[g.k] ??= {})[g
 const saveRead = got => { for (const g of got) { if (g.ex.extra) begin(g.ex); saveSets(g.ex.id, g.sets.map(s => ({ ...s, done: true })), { ...(g.ex.extra ? { name: g.ex.name } : {}), ...(g.note ? { note: g.note } : {}) }); } };
 const begin = ex => save({ work: { plan: sessionId(), ex: { [ex.id]: { name: ex.name } } } });
 let tapped = 0, lastTap = '';
+// After the last set the exercise closes and the next one comes up
+function ticked(id, sets, s) {
+  saveSets(id, sets); if (side?.id === id) side = null;
+  if (s.done && sets.every(q => q.done)) { ui.open = ui.more = null; draw(); const o = $('.lifts .open'); (o ?? $('#finish')).scrollIntoView({ block: o ? 'center' : 'end' }); } else draw();
+}
 const DO = {
   tab: b => { if (b.dataset.tab === 'day' && ui.tab === 'day' && ui.date !== today()) return go(today()); const back = ui.tab !== b.dataset.tab; ui.tab = b.dataset.tab; draw(); const o = $('.open'); if (back) scrollTo(0, 0); if (ui.tab === 'day' && o && started()) o.scrollIntoView({ block: 'center' }); },
   go: b => go(L.shift(ui.date, +b.dataset.n)), day: b => go(b.dataset.d, 'day'), lift: () => { ui.lift = ui.date; draw(); scrollTo(0, 0); },
@@ -328,8 +357,16 @@ const DO = {
     const { x, sets } = sheet(b.dataset.id), i = +b.dataset.i, s = sets[i], id = x.ex.id; ui.open = id;
     if (!s.done && !x.ex.unit && s.kg == null) { $(`#w-${id}-${i}`).focus(); return; }
     s.done = !s.done; if (s.done) { s.t = Date.now(); if (!s.r) s.r = x.ex.lo; } else delete s.t;
-    saveSets(id, sets);
-    if (s.done && sets.every(q => q.done)) { ui.open = ui.more = null; draw(); const o = $('.lifts .open'); (o ?? $('#finish')).scrollIntoView({ block: o ? 'center' : 'end' }); } else draw();
+    ticked(id, sets, s);
+  },
+  hold: b => {
+    const id = b.dataset.id, i = +b.dataset.i; if (Date.now() - stopped < 700) return; wakeSound();   // a double tap on stop must not start the next one
+    if (!hold) { const { x, sets } = sheet(id); hold = { id, i, goal: sets[i].r || x.ex.lo, from: Date.now() + LEAD * 1000 }; ticks ??= setInterval(holding, 100); ui.open = id; draw(); return; }
+    const t = Math.floor(inHold()), { goal } = hold; hold = null; stopped = tapped = Date.now(); lastTap = id; if (t < 1) { draw(); return; }
+    // Walking back to the phone isn't part of it: up to three seconds past the target counts as the target
+    let r = t > goal && t <= goal + 3 ? goal : t; const { x, sets } = sheet(id), s = sets[i]; ui.open = id;
+    if (x.ex.per && !(side?.id === id && side.i === i)) { side = { id, i, r }; draw(); return; }
+    if (x.ex.per) { r = Math.min(r, side.r); side = null; } Object.assign(s, { r, done: true, t: Date.now() }); ticked(id, sets, s);
   },
   // Yours for this exercise from now on, in every session
   restby: b => { const id = b.dataset.id, v = Math.min(600, Math.max(15, L.restFor(exOf(id), S.plan.rest) + +b.dataset.n)); ui.open = ui.more = id; store.save('plan/rest', { [id]: v }); draw(); },
@@ -407,7 +444,8 @@ const text = k => e => save({ [k]: e.value }), IN = {
   fail: e => { const { sets } = sheet(e.dataset.id); sets[e.dataset.i].fail = e.checked; ui.open = e.dataset.id; saveSets(e.dataset.id, sets); },
   sess: e => { ui.pick[ui.date] = e.value; ui.open = null; draw(); }, mode: e => { save({ work: { mode: e.value } }); ui.open = null; draw(); }, away: e => { save({ work: { away: e.checked } }); ui.open = null; draw(); },
   // Another machine has its own history, so sets not yet done get that machine's target
-  v: e => { const id = e.dataset.id, x = pick(id), t = L.target(x.ex, S.days, sessionId(), ui.date, { variant: e.value, count: Math.max(x.count, 1), mode: mode() }); ui.open = id; saveSets(id, x.sets.map((s, i) => s.done ? s : { ...(t.sets[i] ?? t.sets.at(-1)), done: false }), { v: e.value }); draw(); },
+  v: e => { const id = e.dataset.id, x = pick(id), t = L.target(x.ex, S.days, sessionId(), ui.date, { variant: e.value, count: Math.max(x.count, 1), mode: mode() }); ui.open = ui.more = id; saveSets(id, x.sets.map((s, i) => s.done ? s : { ...(t.sets[i] ?? t.sets.at(-1)), done: false }), { v: e.value }); draw(); if (e.value === L.OTHER) $(`#vn-${id}`)?.focus({ preventScroll: true }); },
+  vname: e => { const id = e.dataset.id, x = pick(id); ui.open = ui.more = id; saveSets(id, x.sets, { v: L.nameMachine(x.ex, {}, e.value) }); },
   aims: e => { ui.aims = e.value; $('#aimsay').innerHTML = viewAims(); }, back: e => { ui.back = e.value; $('#backsay').innerHTML = viewBack(); },
   newname: e => { ui.name = e.value; }, q: e => { ui.q = e.value; }, got: e => { ui.got = e.value; },
   paste: e => { ui.paste = e.value; const got = readAll(); $('#read').innerHTML = viewRead(got, got.filter(g => !g.bad)); },
@@ -416,6 +454,16 @@ document.addEventListener('click', e => { const b = e.target.closest('[data-do]'
 document.addEventListener('input', e => { const f = IN[e.target.dataset.in]; if (f) { f(e.target); live(); } });
 main.addEventListener('toggle', e => { if (e.target.id === 'setup') ui.setup = e.target.open; if (e.target.id === 'add') ui.add = e.target.open; if (e.target.id === 'more') { if (e.target.open) ui.more = ui.open = e.target.dataset.id; else if (ui.more === e.target.dataset.id) ui.more = null; } }, true);
 main.addEventListener('focusin', e => { if (/^[wr]-/.test(e.target.id)) e.target.select(); });
+main.addEventListener('change', e => {
+  if (e.target.dataset.in !== 'vname') return; const id = e.target.dataset.id, date = ui.date, x = pick(id), v = L.nameMachine(x.ex, S.days, e.target.value);
+  if (v !== x.v) saveSets(id, x.sets, { v });
+  // A little later, so a tap that ended the typing still lands. A machine you know fills in what is still empty
+  setTimeout(() => {
+    if (ui.tab !== 'day' || ui.date !== date || /^[wr]-|^vn-/.test(document.activeElement?.id ?? '')) return; const now = pick(id);
+    if (now.v === v && now.t.prev && wants(now)) saveSets(id, now.sets.map((s, i) => s.done || s.kg != null ? s : { ...(now.t.sets[i] ?? now.t.sets.at(-1)), done: false, ...(s.fail ? { fail: true } : {}) }));
+    draw();
+  }, 350);
+});
 main.addEventListener('change', async e => { if (e.target.id === 'file' && e.target.files[0]) { ui.back = await e.target.files[0].text(); $('#backsay').innerHTML = viewBack(); } });
 document.addEventListener('gesturestart', e => e.preventDefault(), { passive: false });   // Safari's own pinch: fast taps on + and − must never zoom
 addEventListener('resize', () => { if (ui.tab === 'history') chart(); });
