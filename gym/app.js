@@ -69,7 +69,7 @@ function viewOpen(x) {
   <p class="note">${esc([range, ex.cue, t.why].filter(Boolean).join(' '))}${old ? `<br>Your note: ${esc(old)}` : ''}</p>${stall ? `<p class="warn">${esc(stall.text)}</p>` : ''}
   <ol class="sets">${sets.map((s, i) => `<li class="${s.done ? 'done' : ''}">${ex.unit ? `<span class="n">Set ${i + 1}</span>` : `<input id="w-${id}-${i}" data-in="w" data-id="${id}" data-i="${i}" inputmode="decimal" autocomplete="off" value="${s.kg ?? ''}" placeholder="kg" aria-label="Set ${i + 1}, weight in kg"><span class="x" aria-hidden="true">×</span>`}
     <div class="st"><button data-do="rep" data-id="${id}" data-i="${i}" data-n="${ex.unit === 's' ? -5 : -1}" id="m-${id}-${i}" aria-label="Fewer">−</button><input id="r-${id}-${i}" data-in="r" data-id="${id}" data-i="${i}" inputmode="numeric" autocomplete="off" value="${s.r}" aria-label="Set ${i + 1}, ${ex.unit === 's' ? 'seconds' : 'reps'}"><button data-do="rep" data-id="${id}" data-i="${i}" data-n="${ex.unit === 's' ? 5 : 1}" id="p-${id}-${i}" aria-label="More">+</button></div>
-    <button class="ok" data-do="set" data-id="${id}" data-i="${i}" id="t-${id}-${i}" aria-pressed="${!!s.done}" aria-label="Set ${i + 1} done"><svg viewBox="0 0 24 24"><path d="M5 12.5l5 5L19 7"/></svg></button></li>`).join('')}</ol>
+    <button class="ok" data-do="set" data-id="${id}" data-i="${i}" id="t-${id}-${i}" aria-pressed="${!!s.done}" aria-label="Set ${i + 1} done"><svg viewBox="0 0 24 24"><path d="M5 12.5l5 5L19 7"/></svg></button>${i === sets.length - 1 || s.fail ? `<label class="tick fail"><input type="checkbox" id="f-${id}-${i}" data-in="fail" data-id="${id}" data-i="${i}" ${s.fail ? 'checked' : ''} aria-label="Set ${i + 1} to failure">To failure</label>` : ''}</li>`).join('')}</ol>
   <p class="warn" id="odd" ${oddOf(x) ? '' : 'hidden'}>${esc(oddOf(x))}</p>
   ${!x.full && after(id) ? `<button class="quiet" data-do="later" data-id="${id}">Busy? Do it later</button>` : ''}
   <details class="more" id="more" data-id="${id}" ${ui.more === id ? 'open' : ''}><summary>${L.versions(ex) && v !== L.USUAL ? `${esc(v)}, sets, rest, note` : L.versions(ex) ? 'Machine, sets, rest, note' : 'Sets, rest, note'}</summary><div class="form">
@@ -307,7 +307,7 @@ main.addEventListener('keydown', e => {
 /* ---------- changes ---------- */
 const pick = id => exercise(exOf(id)), sheet = id => { const x = pick(id); return { x, sets: x.sets.map(s => ({ ...s })) }; };
 function saveSets(id, sets, extra = {}) {
-  const x = pick(id), v = extra.v ?? x.v, w = { plan: sessionId(), mode: mode(), ex: { [id]: { sets: sets.map(s => ({ kg: s.kg ?? null, r: s.r ?? 0, done: !!s.done, ...(s.t ? { t: s.t } : {}) })), ...extra, ...(v && v !== L.USUAL || x.e?.v ? { v } : {}) } } };
+  const x = pick(id), v = extra.v ?? x.v, w = { plan: sessionId(), mode: mode(), ex: { [id]: { sets: sets.map(s => ({ kg: s.kg ?? null, r: s.r ?? 0, done: !!s.done, ...(s.t ? { t: s.t } : {}), ...(s.fail ? { fail: true } : {}) })), ...extra, ...(v && v !== L.USUAL || x.e?.v ? { v } : {}) } } };
   if (!D().work?.from && ui.date === today() && sets.some(s => s.done)) w.from = Date.now();
   save({ work: w, ...(D().off && w.ex[id].sets.some(s => s.done) ? { off: false } : {}) });
 }
@@ -404,6 +404,7 @@ const text = k => e => save({ [k]: e.value }), IN = {
   // A new weight also goes to the sets you haven't done yet
   w: e => { const { sets } = sheet(e.dataset.id), i = +e.dataset.i, kg = L.num(e.value); sets.forEach((s, j) => { if (j === i || (j > i && !s.done)) { s.kg = kg; if (j !== i) $(`#w-${e.dataset.id}-${j}`).value = kg ?? ''; } }); ui.open = e.dataset.id; saveSets(e.dataset.id, sets); },
   r: e => { const { sets } = sheet(e.dataset.id); sets[e.dataset.i].r = Math.round(L.num(e.value) ?? 0); ui.open = e.dataset.id; saveSets(e.dataset.id, sets); },
+  fail: e => { const { sets } = sheet(e.dataset.id); sets[e.dataset.i].fail = e.checked; ui.open = e.dataset.id; saveSets(e.dataset.id, sets); },
   sess: e => { ui.pick[ui.date] = e.value; ui.open = null; draw(); }, mode: e => { save({ work: { mode: e.value } }); ui.open = null; draw(); }, away: e => { save({ work: { away: e.checked } }); ui.open = null; draw(); },
   // Another machine has its own history, so sets not yet done get that machine's target
   v: e => { const id = e.dataset.id, x = pick(id), t = L.target(x.ex, S.days, sessionId(), ui.date, { variant: e.value, count: Math.max(x.count, 1), mode: mode() }); ui.open = id; saveSets(id, x.sets.map((s, i) => s.done ? s : { ...(t.sets[i] ?? t.sets.at(-1)), done: false }), { v: e.value }); draw(); },

@@ -14,11 +14,13 @@ export const num = v => { const n = parseFloat(String(v ?? '').replace(',', '.')
 export const doneSets = entry => (entry?.sets ?? []).filter(s => s && s.done !== false && s.r > 0);
 
 // "50 × 10, 9, then 45 × 9", the way the plan writes it
+// A set you did and took to failure says so
+const failed = s => s.fail && s.done !== false ? ' (failure)' : '';
 export function write(sets, unit) {
   if (!sets?.length) return '';
-  if (unit === 's') return sets.map(s => `${s.r} s`).join(', ');
+  if (unit === 's') return sets.map(s => `${s.r} s${failed(s)}`).join(', ');
   const runs = [];
-  for (const s of sets) { const l = runs.at(-1); if (l && l.kg === (s.kg ?? null)) l.r.push(s.r); else runs.push({ kg: s.kg ?? null, r: [s.r] }); }
+  for (const s of sets) { const l = runs.at(-1); const r = s.r + failed(s); if (l && l.kg === (s.kg ?? null)) l.r.push(r); else runs.push({ kg: s.kg ?? null, r: [r] }); }
   return runs.map(g => (!g.kg ? '' : `${g.kg} × `) + g.r.join(', ')).join(', then ');
 }
 
@@ -82,7 +84,7 @@ export function target(ex, days, session, date, { variant, count = ex.sets, mode
     const at = prev.sets.filter(s => (s.kg ?? 0) === kg).map(s => s.r);
     t = { sets: Array.from({ length: count }, (_, i) => ({ kg: bare ? null : kg, r: Math.max(1, (at[i] ?? Math.min(...at)) - less) })), up: false, why: '' };
   } else if (mode === 'ill' && prev && t.up) {
-    t = { sets: fit(prev.sets.filter(s => (s.kg ?? 0) === working(prev.sets, ex.lo))), up: false, why: 'Back from being ill: same weight as last time.' };
+    t = { sets: fit(prev.sets.filter(s => (s.kg ?? 0) === working(prev.sets, ex.lo)).map(s => ({ kg: s.kg ?? null, r: s.r }))), up: false, why: 'Back from being ill: same weight as last time.' };
   }
   return { ...t, prev };
 }
@@ -231,10 +233,12 @@ export function lookUp(plan, session, days, name) {
   const there = findExercise([...others.values()].filter(e => (w.length > 1 || words(e.name).length === 1) && w.every(x => of(e).some(y => same(x, y) === 1))), name); if (there !== null) return there;
   return mine.some(e => w.some(x => of(e).some(y => same(x, y) === 1))) ? undefined : extra(name.replace(/[\s:,.\-]+$/, '').trim());
 }
+const FAILURE = /(?<=\d\s?(?:kg|reps?|s)?)\s*,?\s*\(?(?:to )?failure\)?\s*(?:[.,;:]\s*|$)/i;
 export function readNotes(plan, session, days, text) {
   return text.split('\n').map(l => l.trim()).filter(l => /\d/.test(l)).map(line => {
-    const at = line.search(/(?<![a-z])\d/i), ex = lookUp(plan, session, days, line.slice(0, at)), tail = line.slice(at), m = tail.match(/[a-z]{3,}(?<!then|reps|rep|sets)(?:\s.*)?$/i);
-    const sets = ex && readSets(m ? tail.slice(0, m.index) : tail, ex.unit);
+    const at = line.search(/(?<![a-z])\d/i), ex = lookUp(plan, session, days, line.slice(0, at)), raw = line.slice(at), f = raw.match(FAILURE), tail = f ? `${raw.slice(0, f.index)} ${raw.slice(f.index + f[0].length)}` : raw, m = tail.match(/[a-z]{3,}(?<!then|reps|rep|sets)(?:\s.*)?$/i);
+    const sets = ex && readSets(m ? tail.slice(0, m.index) : tail, ex.unit), hit = f && sets && readSets(raw.slice(0, f.index), ex.unit)?.length;
+    if (hit) sets[hit - 1].fail = true;   // it belongs to the set it is written after
     return ex && sets ? { line, ex, sets, note: m ? m[0].trim() : '' } : { line, bad: ex ? 'The numbers aren’t clear' : 'Which exercise? Use its name below, or add it there first' };
   });
 }
@@ -302,7 +306,7 @@ export function forChat(plan, days, date, open) {
 How to answer
 - Lead with the answer. Plain words, short sentences, usually under 120 words. No headings and no tables.
 - Use only what is in the log or what I tell you. If something you need isn't there, say so and don't guess.
-- Weights are in kg. Results on different machines can't be compared. In a deload the sets are fewer on purpose. All sets at the top of the range means one step up. A machine's next pin is only known if it is in the log.
+- Weights are in kg. Results on different machines can't be compared. In a deload the sets are fewer on purpose. All sets at the top of the range means one step up. A machine's next pin is only known if it is in the log. "(failure)" after a set means I took that set to failure. Without it, I didn't mark it.
 - If I mention pain, tell me to leave out what hurts, and to see a doctor or physio if it lasts or is sharp. Don't diagnose.
 
 You can't change the log. You can suggest a block, and I tap to save it. Put it at the very end, one exercise a line, with the exercise names exactly as in the plan and the session's name on the first line. Leave out what doesn't change.
@@ -311,7 +315,7 @@ For new targets, when I ask for them or agree to them:
 ${Object.values(s)[0].name}
 ${Object.values(s)[0].ex.slice(0, 2).map((e, i) => `${e.name} ${e.unit ? '30, 25' : i ? '40 x 10, then 45 x 8, 8' : '20 x 10, 10, 9'}`).join('\n')}
 \`\`\`
-For sets I tell you I have done, with only the numbers I gave, the same way but starting with \`\`\`log. They are saved on ${show(open.date, { weekday: 'long', day: 'numeric', month: 'long' })}, as ${s[open.k].name} unless you name another session. If a weight or the reps are missing, ask me first.
+For sets I tell you I have done, with only the numbers I gave, the same way but starting with \`\`\`log. They are saved on ${show(open.date, { weekday: 'long', day: 'numeric', month: 'long' })}, as ${s[open.k].name} unless you name another session. If I say the last set went to failure, end that line with: failure. If a weight or the reps are missing, ask me first.
 For days I tell you I didn't train, a block starting with \`\`\`off, one date a line, like ${date}.
 
 Today is ${show(date, { weekday: 'long', day: 'numeric', month: 'long', year: 'numeric' })}.${s[day] ? '' : ` On the day open in my log there is no lifting planned (${day === 'bjj' ? 'BJJ' : 'rest'}).`}
@@ -346,7 +350,7 @@ export function readBackup(text) {
   for (const [date, x] of Object.entries(d.days ?? {})) {
     if (!/^\d{4}-\d\d-\d\d$/.test(date) || !plain(x)) continue;
     const y = { ...x, kg: n(x.kg), waist: n(x.waist), arm: n(x.arm) };
-    if (plain(x.work)) y.work = { ...x.work, ex: Object.fromEntries(Object.entries(x.work.ex ?? {}).filter(([id, e]) => /^[\w-]+$/.test(id) && (e === null || plain(e))).map(([id, e]) => [id, e && { ...e, ...(e.sets ? { sets: e.sets.map(s => ({ kg: n(s.kg), r: n(s.r) ?? 0, done: !!s.done, ...(n(s.t) ? { t: s.t } : {}) })) } : {}) }])) };
+    if (plain(x.work)) y.work = { ...x.work, ex: Object.fromEntries(Object.entries(x.work.ex ?? {}).filter(([id, e]) => /^[\w-]+$/.test(id) && (e === null || plain(e))).map(([id, e]) => [id, e && { ...e, ...(e.sets ? { sets: e.sets.map(s => ({ kg: n(s.kg), r: n(s.r) ?? 0, done: !!s.done, ...(n(s.t) ? { t: s.t } : {}), ...(s.fail === true ? { fail: true } : {}) })) } : {}) }])) };
     if (y.work?.plan && !d.plan.current.sessions[y.work.plan]) continue;
     days[date] = y;
   }
