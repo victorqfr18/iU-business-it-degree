@@ -92,6 +92,15 @@ test('what to do next', () => {
   A.equal(onColour('#ffe600'), '#000000'); A.equal(onColour('#1551a4'), '#ffffff');
 });
 
+test('a machine’s animation', async t => {
+  const { gym, join, stock } = await setup(t), a = await gym('clip'), b = await gym('else'), [id] = await stock('clip', a.staff), mp4 = Buffer.concat([Buffer.from([0, 0, 0, 24]), Buffer.from('ftypisom'), Buffer.alloc(50)]), at = `/g/clip/api/staff/machines/${id}/clip`;
+  A.equal((await a.staff('PUT', at, JPEG)).status, 400); A.equal((await b.staff('PUT', at.replace('/g/clip', '/g/else'), mp4)).status, 404); A.equal((await a.staff('PUT', at, mp4)).status, 200);
+  const m = await join('clip', a.code), one = async () => (await m('GET', '/g/clip/api/me')).out.machines.find(x => x.id === id), v = (await one()).clip; const r = await m('GET', `/g/clip/clip/${id}/${v}`); A.equal(r.status, 200); A.equal(r.headers.get('content-type'), 'video/mp4');
+  A.equal((await b.staff('GET', `/g/clip/clip/${id}/${v}`)).status, 401); A.equal((await b.staff('GET', `/g/else/clip/${id}/${v}`)).status, 404); A.equal((await m('GET', `/g/clip/clip/${id}/000000000000`)).status, 404);
+  await a.staff('PUT', at, Buffer.concat([mp4, Buffer.from('x')])); A.notEqual((await one()).clip, v, 'a new file gets a new address'); await a.staff('PUT', `/g/clip/api/staff/machines/${id}`, { ...machineData, status: 'live' }); A.ok((await one()).clip, 'editing the text keeps it');
+  A.equal((await a.staff('DELETE', at)).status, 200); A.equal((await one()).clip, null); A.ok((await one()).photo, 'only the animation goes');
+});
+
 test('the class timetable', async t => {
   const R = x => L.readClasses(x); A.deepEqual(R('Tuesday 5:30 pm Lift\n\nmon 06:15 HYROX').classes, [{ d: 0, t: '06:15', name: 'HYROX' }, { d: 1, t: '17:30', name: 'Lift' }]);
   A.equal(R('Mon 12:15am A').classes[0].t, '00:15'); A.equal(R('Mon 12:15pm A').classes[0].t, '12:15'); for (const x of ['Yoga at 6', 'Mon 25:00 A', 'Mon 13:00pm A', 'Mon 6:15', 'Abc 06:15 A']) A.equal(R(x).bad, x); A.deepEqual(R(L.writeClasses(R('Sun 8.30 Yoga').classes)).classes, [{ d: 6, t: '08:30', name: 'Yoga' }]);

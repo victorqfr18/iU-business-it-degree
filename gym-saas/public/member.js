@@ -1,6 +1,6 @@
 import * as L from './logic.js';
 import { drawing } from './art.js';
-import { $, esc, list, caller, dress, paint, toast, wire } from './ui.js';
+import { $, esc, film, filmButton, roll, list, caller, dress, paint, toast, wire } from './ui.js';
 
 const slug = location.pathname.split('/')[2], call = caller(`/g/${slug}/api/`), KEY = 'gym:' + slug, main = $('main'), nav = $('nav');
 const today = () => L.iso(new Date());
@@ -28,6 +28,8 @@ async function load() {
   try { if (me) await flush(); me = await call('GET', 'me'); ui.offline = false; keep(); dress(me.gym); }
   catch (e) { if (e.status === 401) { me = null; out = {}; try { localStorage.removeItem(KEY); } catch { /* nothing kept */ } } else if (e.status === 0 && me) ui.offline = true; else throw e; }
 }
+// The loops of the plan's machines, fetched ahead so they play in the basement. The service worker keeps them
+const ahead = async () => { if (!me?.plan || navigator.connection?.saveData || !navigator.serviceWorker?.controller) return; const ids = new Set(me.plan.sessions.flatMap(s => s.exercises.map(e => e.machine))); for (const m of me.machines) if (m.clip && ids.has('m' + m.id)) try { await (await fetch(`clip/${m.id}/${m.clip}`)).blob(); } catch { return; } };
 let timer; const watch = () => { clearTimeout(timer); if (me?.status === 'making') timer = setTimeout(async () => { try { await load(); } catch { /* tried again below */ } if (me?.status !== 'making') draw(); watch(); }, 2500); };
 
 /* ---------- screens ---------- */
@@ -38,6 +40,7 @@ function draw() {
   nav.hidden = !me || !!ui.own || !me.plan && !me.profile;
   for (const b of nav.querySelectorAll('button')) b.dataset.tab === ui.tab ? b.setAttribute('aria-current', 'page') : b.removeAttribute('aria-current');
   main.innerHTML = ui.own ? own() : !me ? (ui.join ? join() : signin()) : ui.machine ? about(ui.machine) : ui.tab === 'classes' ? classes() : ui.tab === 'kit' ? kit() : ui.tab === 'you' ? you() : ui.form || !me.plan && me.status !== 'making' ? form() : me.status === 'making' ? making() : day();
+  roll();
 }
 const join = () => `<section><h1>Your plan, for this gym’s machines</h1><p class="note">Tell the app your goal. It writes a plan with the equipment on this floor and keeps track of your sets.</p>
   <form data-do="join" class="form"><label>First name<input name="name" maxlength="40" autocomplete="given-name" required></label>
@@ -79,7 +82,7 @@ function day() {
 function card(s, i) {
   const { e, on, other } = shown(s, i), m = machine(e.machine), { t, before, row: r } = row(s, e), all = r.sets.length && r.sets.every(x => x.done), u = { reps: 'reps', seconds: 'sec', minutes: 'min' }[e.unit];
   const trouble = !m ? 'This machine has been removed.' : m.status === 'out' ? 'Out of order right now.' : '';
-  return `<section class="ex${all ? ' full' : ''}" id="ex${i}"><div class="top"><button class="pic" data-do="about" data-m="${esc(e.machine)}" aria-label="How to use ${esc(m?.name ?? e.name)}"${m ? '' : ' disabled'}>${photo(m)}</button><div><h2>${esc(e.name)}</h2><p class="note">${esc(m && m.name !== e.name ? m.name + ' · ' : '')}${e.sets} × ${L.range(e)}</p></div></div>
+  return `<section class="ex${all ? ' full' : ''}" id="ex${i}"><div class="top"><button class="pic${m?.clip ? ' moves' : ''}" data-do="about" data-m="${esc(e.machine)}" aria-label="How to use ${esc(m?.name ?? e.name)}"${m ? '' : ' disabled'}>${photo(m)}</button><div><h2>${esc(e.name)}</h2><p class="note">${esc(m && m.name !== e.name ? m.name + ' · ' : '')}${e.sets} × ${L.range(e)}</p></div></div>
     ${trouble ? `<p class="bad">${trouble}${other ? '' : ' Skip it, or ask the staff.'}</p>` : ''}
     <p><b>${esc(t.say)}</b>${before ? ` <span class="note">Last time: ${esc(L.write(before))}</span>` : ''}</p>
     <ol class="sets">${r.sets.map((x, n) => `<li><span>${n + 1}</span>${e.weight ? `<label><input data-set="${i}" data-n="${n}" data-f="kg" inputmode="decimal" autocomplete="off" value="${x.kg ?? ''}" aria-label="Set ${n + 1}, kilos"> kg</label>` : ''}<label><input data-set="${i}" data-n="${n}" data-f="r" inputmode="numeric" autocomplete="off" value="${x.r}" aria-label="Set ${n + 1}, ${u}"> ${u}</label><button class="ok" data-do="tick" data-i="${i}" data-n="${n}" aria-pressed="${x.done}" aria-label="Set ${n + 1} done"><svg viewBox="0 0 24 24"><path d="M5 12.5l4.5 4.5L19 7.5"/></svg></button></li>`).join('')}</ol>
@@ -97,7 +100,7 @@ function classes() {
 const kit = () => `<section><h1>Machines</h1><input id="find" type="search" value="${esc(ui.find)}" placeholder="Name or muscle" aria-label="Search machines"><ul class="kit">${found()}</ul></section>`;
 function about(id) {
   const m = machine(id); if (!m) { ui.machine = null; return kit(); }
-  return `<section class="about"><button class="quiet back" data-do="back">‹ Back</button>${photo(m, 'big')}<h1>${esc(m.name)}</h1><p class="note">${esc(m.muscles.join(', '))}</p>${m.status === 'out' ? '<p class="bad">Out of order right now.</p>' : ''}
+  return `<section class="about"><button class="quiet back" data-do="back">‹ Back</button>${m.clip ? film(m) : photo(m, 'big')}<h1>${esc(m.name)}</h1><p class="note">${esc(m.muscles.join(', '))}</p>${m.status === 'out' ? '<p class="bad">Out of order right now.</p>' : ''}
   ${m.setup.length ? `<h2>Set it up</h2>${list(m.setup)}` : ''}${m.how.length ? `<h2>Do it</h2>${list(m.how)}` : ''}${m.avoid.length ? `<h2>Avoid</h2>${list(m.avoid)}` : ''}${m.moves.length > 1 ? `<h2>Exercises</h2><p>${esc(m.moves.join(', '))}</p>` : ''}</section>`;
 }
 function you() {
@@ -126,6 +129,7 @@ wire({
   date: b => { ui.d = +b.dataset.n; draw(); },
   session: b => { ui.s = +b.dataset.i; draw(); top(); },
   about: b => { ui.at = scrollY; ui.machine = b.dataset.m; draw(); top(); },
+  film: filmButton,
   back: () => { ui.machine = null; draw(); scrollTo(0, ui.at ?? 0); },
   swap: b => { const s = current(), k = `${s.name}|${b.dataset.i}`; ui.swap[k] = !shown(s, +b.dataset.i).on; $('#ex' + b.dataset.i).outerHTML = card(s, +b.dataset.i); },
   tick: b => { const i = +b.dataset.i; change(i, sets => { const x = sets[+b.dataset.n]; if (!x.done && !x.r) throw { say: 'Enter what you did first.' }; x.done = !x.done; }); $('#ex' + i).outerHTML = card(current(), i); document.querySelector(`#ex${i} [data-do=tick][data-n="${b.dataset.n}"]`)?.focus({ preventScroll: true }); },
@@ -147,4 +151,4 @@ if ('serviceWorker' in navigator) navigator.serviceWorker.register('sw.js').catc
 
 paint(document.querySelector('meta[name=theme-color]').content);
 if (me) draw();
-try { await load(); draw(); watch(); } catch (e) { if (me) draw(); else main.innerHTML = `<section><h1>${e.status === 403 ? 'Paused' : 'Can’t open the app'}</h1><p>${esc(e.say)}</p></section>`; if (me) toast(e.say, true); }
+try { await load(); draw(); watch(); ahead(); } catch (e) { if (me) draw(); else main.innerHTML = `<section><h1>${e.status === 403 ? 'Paused' : 'Can’t open the app'}</h1><p>${esc(e.say)}</p></section>`; if (me) toast(e.say, true); }

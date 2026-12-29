@@ -11,7 +11,7 @@ export function openDb(file) {
       staff_hash TEXT NOT NULL, join_code TEXT NOT NULL, budget REAL NOT NULL, active INTEGER NOT NULL DEFAULT 1, created TEXT NOT NULL);
     CREATE TABLE IF NOT EXISTS machines (
       id INTEGER PRIMARY KEY AUTOINCREMENT, gym_id INTEGER NOT NULL REFERENCES gyms(id) ON DELETE CASCADE,
-      status TEXT NOT NULL CHECK (status IN ('reading','failed','draft','live','out')), photo BLOB, data TEXT, error TEXT, created TEXT NOT NULL);
+      status TEXT NOT NULL CHECK (status IN ('reading','failed','draft','live','out')), photo BLOB, clip BLOB, clip_v TEXT, data TEXT, error TEXT, created TEXT NOT NULL);
     CREATE INDEX IF NOT EXISTS machines_gym ON machines(gym_id);
     CREATE TABLE IF NOT EXISTS members (
       id INTEGER PRIMARY KEY, gym_id INTEGER NOT NULL REFERENCES gyms(id) ON DELETE CASCADE,
@@ -29,9 +29,10 @@ export function openDb(file) {
       hash TEXT PRIMARY KEY, kind TEXT NOT NULL, gym_id INTEGER REFERENCES gyms(id) ON DELETE CASCADE,
       member_id INTEGER REFERENCES members(id) ON DELETE CASCADE, created TEXT NOT NULL);
   `);
-  // Files from before gyms had a style or a timetable
+  // Files from before gyms had a style or a timetable, or machines a clip
   if (!db.prepare('PRAGMA table_info(gyms)').all().some(c => c.name === 'style')) db.exec("ALTER TABLE gyms ADD COLUMN style TEXT NOT NULL DEFAULT 'clean'");
   if (!db.prepare('PRAGMA table_info(gyms)').all().some(c => c.name === 'classes')) db.exec("ALTER TABLE gyms ADD COLUMN classes TEXT NOT NULL DEFAULT '[]'");
+  if (!db.prepare('PRAGMA table_info(machines)').all().some(c => c.name === 'clip')) db.exec('ALTER TABLE machines ADD COLUMN clip BLOB; ALTER TABLE machines ADD COLUMN clip_v TEXT;');
   // Work that was running when the server stopped will never finish: say so instead of waiting for ever
   const stopped = 'The server restarted while Claude was working. Try again.';
   db.prepare("UPDATE machines SET status = 'failed', error = ? WHERE status = 'reading'").run(stopped);

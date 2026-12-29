@@ -37,6 +37,20 @@ Any host that runs Node and has a disk that survives restarts, with HTTPS in fro
 
 Never put a key in this folder: the repository is not the place for secrets.
 
+## Machine animations
+
+A machine can have a short MP4 loop, up to 4 MB, added on its staff page. Members see it move on the machine's page, and the ones in their plan also play offline.
+
+`models/lat_pulldown.py` is the first one: a 3D model rendered with Blender, with the working muscles in the gym's colour. To make it for another gym, change the colour (add `--light` for a pale background), then make the video:
+
+```
+python3.13 -m venv blender && blender/bin/pip install bpy==5.3.1 numpy scikit-image
+blender/bin/python models/lat_pulldown.py frames --size 800 --samples 32 --frames 48 --accent '#1551a4'
+sh models/loop.sh frames media/lat-pulldown-name
+```
+
+Rendering takes about half an hour on four processor cores. The model is our own and copies no manufacturer's machine or logo.
+
 ## What Claude costs
 
 You pay for Claude, so set your price above it. `/admin` shows each gym's real spending, and Claude stops for a gym that reaches its monthly cap ($25 unless you change it). Each member gets four plans a month.

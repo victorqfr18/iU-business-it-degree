@@ -1,6 +1,6 @@
 import { writeClasses } from './logic.js';
 import { drawing } from './art.js';
-import { $, esc, caller, dress, paint, onColour, toast, wire } from './ui.js';
+import { $, esc, film, filmButton, roll, caller, dress, paint, onColour, toast, wire } from './ui.js';
 
 const slug = location.pathname.split('/')[2], call = caller(`/g/${slug}/api/staff/`), main = $('main');
 const KINDS = ['machine', 'cable', 'free weights', 'bench or rack', 'cardio', 'floor area'];
@@ -15,7 +15,7 @@ const item = m => `<li><button data-do="open" data-id="${m.id}"${m.status === 'r
 
 function draw() {
   if (!S) { main.innerHTML = `<section><h1>Staff sign-in</h1><form data-do="login" class="form"><label>Staff key<input name="key" type="password" autocomplete="current-password" required></label><button class="main">Sign in</button></form></section>`; return; }
-  const m = ui.open && S.machines.find(m => m.id === ui.open); if (m) { main.innerHTML = editor(m); return; }
+  const m = ui.open && S.machines.find(m => m.id === ui.open); if (m) { main.innerHTML = editor(m); roll(); return; }
   ui.open = null; const wait = S.machines.filter(m => !['live', 'out'].includes(m.status)), live = S.machines.filter(m => ['live', 'out'].includes(m.status)).sort((a, b) => a.name.localeCompare(b.name));
   main.innerHTML = `<section><h1>Machines</h1><p class="note">Take one photo of each machine, from the front, with nobody in it. Claude writes the page, you check it, members see it.</p>
     <label class="pick main">Add photos<input id="photos" type="file" accept="image/*" multiple></label><p class="note" id="queue">${queue()}</p>
@@ -27,13 +27,13 @@ function draw() {
 }
 const queue = () => ui.queue.length ? `Sending ${ui.queue.length} ${ui.queue.length === 1 ? 'photo' : 'photos'}. Keep this page open.` : '';
 const lines = a => esc((a ?? []).join('\n'));
-const editor = m => `<section class="about"><button class="quiet back" data-do="close">‹ All machines</button>${m.photo ? `<img class="big" src="photo/${m.id}" alt="">` : ''}
+const editor = m => `<section class="about"><button class="quiet back" data-do="close">‹ All machines</button>${m.clip ? film(m) : m.photo ? `<img class="big" src="photo/${m.id}" alt="">` : ''}
   ${m.error ? `<p class="bad">${esc(m.error)}</p>` : ''}${m.check ? `<p class="care"><b>Check this:</b> ${esc(m.check)}</p>` : ''}${m.people ? '<p class="care">Someone can be recognised in this photo. Take a new one before members see it.</p>' : ''}
   <form data-do="save" class="form"><label>Name<input name="name" maxlength="60" value="${esc(m.name)}" required></label><label>Kind<select name="kind">${KINDS.map(k => `<option${k === m.kind ? ' selected' : ''}>${k}</option>`).join('')}</select></label>
   <label>Muscles<input name="muscles" value="${esc((m.muscles ?? []).join(', '))}"><small>Separate with commas</small></label><label>Exercises<input name="moves" value="${esc((m.moves ?? []).join(', '))}"><small>Claude builds plans from these. Separate with commas</small></label>
   <label>Set it up<textarea name="setup" rows="4">${lines(m.setup)}</textarea><small>One step per line</small></label><label>Do it<textarea name="how" rows="4">${lines(m.how)}</textarea></label><label>Avoid<textarea name="avoid" rows="3">${lines(m.avoid)}</textarea></label>
   <button class="main" name="status" value="live">${['live', 'out'].includes(m.status) ? 'Save' : 'Publish'}</button></form>
-  <div class="stack">${m.status === 'live' ? '<button data-do="status" data-to="out">Mark as out of order</button>' : m.status === 'out' ? '<button data-do="status" data-to="live">It works again</button>' : ''}${m.photo ? '<button data-do="retry">Let Claude read the photo again</button>' : ''}<button class="danger" data-do="remove">Delete</button></div></section>`;
+  <div class="stack">${m.status === 'live' ? '<button data-do="status" data-to="out">Mark as out of order</button>' : m.status === 'out' ? '<button data-do="status" data-to="live">It works again</button>' : ''}<label class="pick">${m.clip ? 'Replace the animation' : 'Add an animation'}<input id="clip" type="file" accept="video/mp4"></label>${m.clip ? '<button data-do="unclip">Remove the animation</button>' : '<small>A short MP4 loop, up to 4 MB, without sound</small>'}${m.photo ? '<button data-do="retry">Let Claude read the photo again</button>' : ''}<button class="danger" data-do="remove">Delete</button></div></section>`;
 
 /* ---------- pictures: made smaller here, which also strips the place and time a phone hides in them ---------- */
 async function shrink(file, most) {
@@ -75,10 +75,16 @@ wire({
   retry: async () => { if (machine().name && !confirm('Claude writes the page again and your changes are lost. Members won’t see this machine until you publish it. Go on?')) return; await call('POST', `machines/${ui.open}/retry`); await again(); },
   remove: async () => { if (!confirm('Delete this machine? Plans that use it will say it’s gone.')) return; await call('DELETE', 'machines/' + ui.open); await again('Deleted.'); },
   classes: async f => { await call('PUT', 'classes', { text: f.elements.text.value }); await again('Saved. Members can see it.'); },
+  film: filmButton,
+  unclip: async () => { await call('DELETE', `machines/${ui.open}/clip`); await load(); draw(); toast('Removed.'); },
   print: () => print(),
   code: async () => { if (!confirm('Posters with the old code stop working. Members who joined stay in. Change it?')) return; await call('POST', 'code'); await again('Changed. Print a new poster.'); },
   look: async f => { const name = f.name.value.trim(), accent = f.accent.value, style = f.elements.style.value, logo = f.logo.files[0]; await call('POST', 'look', { name, accent, style }); await icon(name, accent, logo); $('header span').textContent = name; await again('Saved.'); },
 }, e => { if (e?.status !== 401 || !S) return false; S = null; draw(); return true; });
+main.addEventListener('change', async e => {
+  if (e.target.id !== 'clip') return; const f = e.target.files[0]; if (!f) return; e.target.value = '';
+  try { if (f.size > 4e6) throw { say: 'That video is over 4 MB. Make it shorter or smaller.' }; if (f.type !== 'video/mp4') throw { say: 'Choose an MP4 video.' }; toast('Sending…'); await call('PUT', `machines/${ui.open}/clip`, f); await load(); draw(); toast('Members can see it.'); } catch (x) { toast(x?.say ?? 'That video couldn’t be sent.', true); }
+});
 main.addEventListener('change', e => { if (e.target.id !== 'photos') return; ui.queue.push(...e.target.files); e.target.value = ''; $('#queue').textContent = queue(); sendAll(); });
 const first = () => { if (S && !S.icon) icon(S.gym.name, S.gym.accent).catch(() => {}); };      // phones want a drawn icon, so the first visit makes one
 

@@ -6,6 +6,6 @@ addEventListener('fetch', e => {
   const u = new URL(e.request.url); if (e.request.method !== 'GET' || u.origin !== location.origin || u.pathname.includes('/api/')) return;
   e.respondWith((async () => {
     const c = await caches.open(NAME), hit = await c.match(e.request, { ignoreSearch: true }); if (hit) return hit;
-    const r = await fetch(e.request); if (r.ok && u.pathname.includes('/photo/')) e.waitUntil(c.put(e.request, r.clone())); return r;
+    const r = await fetch(e.request); if (r.ok && /\/(photo|clip)\//.test(u.pathname)) e.waitUntil(c.put(e.request, r.clone())); return r;
   })());
 });

@@ -80,8 +80,8 @@ export function createApp({ db, ai, adminKey, publicUrl = '', trustProxy = false
   }
 
   /* ---------- what each screen gets ---------- */
-  const machineOut = m => ({ id: m.id, status: m.status, error: m.error, photo: !!m.has, ...JSON.parse(m.data ?? '{}') });
-  const machines = (gym, where = '') => db.all(`SELECT id, status, error, data, photo IS NOT NULL AS has FROM machines WHERE gym_id = ? ${where} ORDER BY id DESC`, gym).map(machineOut);
+  const machineOut = m => ({ id: m.id, status: m.status, error: m.error, ...JSON.parse(m.data ?? '{}'), photo: !!m.has, clip: m.clip_v });
+  const machines = (gym, where = '') => db.all(`SELECT id, status, error, data, clip_v, photo IS NOT NULL AS has FROM machines WHERE gym_id = ? ${where} ORDER BY id DESC`, gym).map(machineOut);
   const forMembers = gym => machines(gym, "AND status IN ('live', 'out')").map(({ check, people, error, ...m }) => m).sort((a, b) => a.name.localeCompare(b.name));
   const plansLeft = id => Math.max(0, PLANS_A_MONTH - db.get("SELECT COUNT(*) AS n FROM usage WHERE member_id = ? AND kind = 'plan' AND ok = 1 AND at >= ?", id, month()).n);
   const look = g => ({ name: g.name, accent: g.accent, style: g.style });
@@ -151,10 +151,16 @@ export function createApp({ db, ai, adminKey, publicUrl = '', trustProxy = false
     }
     const [, verb, id, more] = route.match(/^(\w+) machines\/(\d+)(?:\/(\w+))?$/) ?? [], m = id && db.get('SELECT * FROM machines WHERE id = ? AND gym_id = ?', +id, gym.id);
     if (!m) throw no(404, 'This machine isn’t here any more.');
-    if (verb === 'DELETE') { db.run('DELETE FROM machines WHERE id = ?', m.id); return {}; }
+    if (verb === 'DELETE' && !more) { db.run('DELETE FROM machines WHERE id = ?', m.id); return {}; }
     if (m.status === 'reading') throw no(409, 'Claude is still looking at this photo.');
+    // A short loop that shows the machine moving. Its name changes with its content, so phones never keep an old one
+    if (verb === 'PUT' && more === 'clip') {
+      const mp4 = await body(req, 4e6); if (mp4.subarray(4, 8).toString('latin1') !== 'ftyp') throw no(400, 'Choose an MP4 video.');
+      db.run('UPDATE machines SET clip = ?, clip_v = ? WHERE id = ?', mp4, sha(mp4).slice(0, 12), m.id); return {};
+    }
+    if (verb === 'DELETE' && more === 'clip') { db.run('UPDATE machines SET clip = NULL, clip_v = NULL WHERE id = ?', m.id); return {}; }
     if (verb === 'POST' && more === 'retry') { if (!m.photo) throw no(400, 'There’s no photo to read.'); room(gym); readPhoto(gym, m.id, m.photo); return {}; }
-    if (verb === 'PUT') {
+    if (verb === 'PUT' && !more) {
       const b = await json(req), d = cleanMachine(b); if (!d) throw no(400, 'Enter a name.');
       if (!['draft', 'live', 'out'].includes(b.status)) throw no(400, 'Unknown status.');
       db.run('UPDATE machines SET data = ?, status = ?, error = NULL WHERE id = ?', JSON.stringify(d), b.status, m.id); return {};
@@ -230,11 +236,12 @@ export function createApp({ db, ai, adminKey, publicUrl = '', trustProxy = false
       if (rest === '/sw.js') return send(res, 200, TYPES['.js'], files.get('sw.js').toString().replace('%SLUG%', gym.slug).replace('%VERSION%', sha(VERSION + gym.name + gym.accent + gym.style).slice(0, 12)).replace("'%FILES%'", SHELL.filter(f => f !== 'gym.html').map(f => `'/app/${f}'`).join(', ')), 'no-cache');
       if (rest === '/manifest.webmanifest') return send(res, 200, 'application/manifest+json', JSON.stringify({ id: `/g/${slug}/`, name: gym.name, short_name: gym.name.slice(0, 14), start_url: './', scope: './', display: 'standalone', orientation: 'portrait', background_color: '#ffffff', theme_color: gym.accent, icons: gym.icon ? [{ src: 'icon', sizes: '512x512', type: 'image/png' }, { src: 'icon', sizes: '512x512', type: 'image/png', purpose: 'maskable' }] : [{ src: 'icon', sizes: 'any', type: 'image/svg+xml' }] }), 'no-cache');
       if (rest === '/icon') return gym.icon ? send(res, 200, 'image/png', gym.icon, 'no-cache') : send(res, 200, 'image/svg+xml', `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 512 512"><rect width="512" height="512" fill="${gym.accent}"/><text x="256" y="336" font-family="sans-serif" font-weight="800" font-size="230" text-anchor="middle" fill="${onColour(gym.accent)}">${initials(gym.name)}</text></svg>`, 'no-cache');
-      const photo = rest.match(/^\/photo\/(\d+)$/);
-      if (photo) {
+      const file = rest.match(/^\/(?:photo\/(\d+)|clip\/(\d+)\/([0-9a-f]{12}))$/);
+      if (file) {
         const isStaff = session(req, 'staff', gym.id); if (!isStaff && !session(req, 'member', gym.id)) throw no(401, 'Sign in first.');
-        const m = db.get('SELECT photo, status FROM machines WHERE id = ? AND gym_id = ?', +photo[1], gym.id);
-        if (!m?.photo || !isStaff && !['live', 'out'].includes(m.status)) throw no(404, 'There’s no photo.');
+        const m = db.get('SELECT photo, clip, clip_v, status FROM machines WHERE id = ? AND gym_id = ?', +(file[1] ?? file[2]), gym.id);
+        if (!m || !isStaff && !['live', 'out'].includes(m.status) || (file[1] ? !m.photo : m.clip_v !== file[3])) throw no(404, 'There’s no such picture.');
+        if (file[2]) return send(res, 200, 'video/mp4', m.clip, 'private, max-age=31536000, immutable');
         return send(res, 200, 'image/jpeg', m.photo, 'private, max-age=604800');
       }
       throw no(404, 'Not found.');
@@ -248,7 +255,7 @@ export function createApp({ db, ai, adminKey, publicUrl = '', trustProxy = false
   }
 
   async function handler(req, res) {
-    res.setHeader('Content-Security-Policy', "default-src 'self'; img-src 'self' data: blob:; object-src 'none'; base-uri 'none'; form-action 'none'; frame-ancestors 'none'");
+    res.setHeader('Content-Security-Policy', "default-src 'self'; img-src 'self' data: blob:; media-src blob:; object-src 'none'; base-uri 'none'; form-action 'none'; frame-ancestors 'none'");
     res.setHeader('X-Content-Type-Options', 'nosniff'); res.setHeader('Referrer-Policy', 'no-referrer');
     if (https(req)) res.setHeader('Strict-Transport-Security', 'max-age=31536000');
     try { await route(req, res); }

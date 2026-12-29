@@ -2,7 +2,7 @@
 // The second is a concept for TBB in Limerick, not made or approved by them. The yellow, the class names and the
 // Coonagh timetable come from tbb.ie (December 2026).
 // The machine list is a guess at what such a gym has: replace it with photos from the floor.
-import http from 'node:http'; import crypto from 'node:crypto';
+import http from 'node:http'; import fs from 'node:fs'; import crypto from 'node:crypto';
 import { openDb } from './db.js'; import { createApp } from './app.js'; import { makeAI } from './claude.js';
 import { readClasses } from '../public/logic.js';
 
@@ -67,7 +67,7 @@ const sha = s => crypto.createHash('sha256').update(s).digest('hex'), now = new 
 const GYMS = [
   { slug: 'demo', name: 'Harbour Gym', accent: '#e4572e', style: 'clean', staff: 'DEMASTAFF', join: 'HARBUR', kit: K, plan, member: 'Sam', code: 'DEMA-SAMS-PLAN', profile: { goal: 'fitness', level: 'new', days: 2, minutes: 45, age: 34, notes: '' },
     did: [[11, 0, 0, [60, 10], [60, 10], [60, 9]], [11, 0, 1, [25, 9], [25, 8], [25, 8]], [11, 0, 2, [30, 10], [30, 10], [30, 9]], [8, 1, 0, [25, 12], [25, 12], [25, 11]], [8, 1, 1, [35, 10], [35, 9], [35, 8]], [4, 0, 0, [60, 12], [60, 12], [60, 12]], [4, 0, 1, [25, 10], [25, 10], [25, 9]], [4, 0, 2, [30, 12], [30, 11], [30, 10]], [4, 0, 3, [null, 40], [null, 35], [null, 30]], [2, 1, 0, [25, 14], [25, 13], [25, 12]], [2, 1, 1, [35, 11], [35, 10], [35, 10]], [2, 1, 3, [null, 12]]] },
-  { slug: 'tbb', name: 'TBB concept', accent: '#facc15', style: 'bold', staff: 'TBBASTAFF', join: 'CNAGHX', classes: COONAGH, kit: TBB, plan: tbbPlan, member: 'Aoife', code: 'TBBA-DEMA-PLAN', profile: { goal: 'fitness', level: 'some', days: 3, minutes: 60, age: 28, notes: 'First HYROX in the spring' },
+  { slug: 'tbb', name: 'TBB concept', accent: '#facc15', style: 'bold', staff: 'TBBASTAFF', join: 'CNAGHX', classes: COONAGH, kit: TBB, clips: { 'Lat pulldown': 'lat-pulldown-tbb' }, plan: tbbPlan, member: 'Aoife', code: 'TBBA-DEMA-PLAN', profile: { goal: 'fitness', level: 'some', days: 3, minutes: 60, age: 28, notes: 'First HYROX in the spring' },
     did: [[13, 0, 0, [60, 8], [60, 7], [60, 6], [60, 6]], [11, 1, 0, [null, 5]], [11, 1, 1, [100, 30], [100, 25], [100, 22], [100, 20]], [11, 1, 4, [6, 18], [6, 15], [6, 15]], [9, 2, 0, [16, 18], [16, 16], [16, 15], [16, 15]], [6, 0, 0, [60, 8], [60, 8], [60, 8], [60, 8]], [6, 0, 1, [40, 11], [40, 10], [40, 9]], [4, 1, 0, [null, 6]], [4, 1, 1, [100, 40], [100, 40], [100, 40], [100, 40]], [4, 1, 2, [48, 45], [48, 40], [48, 35]], [4, 1, 3, [20, 20], [20, 18], [20, 16]], [4, 1, 4, [6, 22], [6, 20], [6, 18]], [2, 0, 0, [62.5, 7], [62.5, 6], [62.5, 6], [62.5, 5]], [2, 0, 1, [40, 12], [40, 12], [40, 12]]] },
 ];
 export function fill(db) {
@@ -76,6 +76,8 @@ export function fill(db) {
     const id = n + 1;
     db.run('INSERT INTO gyms (id, slug, name, accent, style, classes, staff_hash, join_code, budget, created) VALUES (?, ?, ?, ?, ?, ?, ?, ?, 25, ?)', id, g.slug, g.name, g.accent, g.style, JSON.stringify(readClasses(g.classes).classes), sha(g.staff), g.join, now);
     for (const [name, kind, muscles, moves, setup, how, avoid] of g.kit) db.run("INSERT INTO machines (gym_id, status, data, created) VALUES (?, 'live', ?, ?)", id, JSON.stringify({ name, kind, muscles: split(muscles, ','), moves: split(moves, ','), setup: split(setup, '|'), how: split(how, '|'), avoid: split(avoid, '|'), check: '', people: false }), now);
+    // Rendered by models/lat_pulldown.py, in this gym's colour
+    if (g.clips) for (const [name, f] of Object.entries(g.clips)) { const read = x => fs.readFileSync(new URL(`../media/${f}.${x}`, import.meta.url)), mp4 = read('mp4'); db.run('UPDATE machines SET photo = ?, clip = ?, clip_v = ? WHERE gym_id = ? AND json_extract(data, ?) = ?', read('jpg'), mp4, sha(mp4).slice(0, 12), id, '$.name', name); }
     db.run("INSERT INTO members (id, gym_id, name, code_hash, consent_at, profile, plan, plan_status, created) VALUES (?, ?, ?, ?, ?, ?, ?, 'ready', ?)", id, id, g.member, sha(g.code.replaceAll('-', '')), now, JSON.stringify(g.profile), JSON.stringify(g.plan), now);
     for (const [days, s, i, ...sets] of g.did) { const e = g.plan.sessions[s].exercises[i]; db.run('INSERT INTO logs VALUES (?, ?, ?, ?)', id, ago(days), `${e.machine}:${e.name}`, JSON.stringify({ name: e.name, session: g.plan.sessions[s].name, unit: e.unit, sets: sets.map(([kg, r]) => ({ kg, r, done: true })) })); }
   });
