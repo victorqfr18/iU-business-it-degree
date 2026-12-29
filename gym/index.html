@@ -19,6 +19,7 @@
 :root{color-scheme:light dark;--bg:light-dark(#fff,#141516);--ink:light-dark(#17181a,#f3f2ee);--mut:light-dark(#5b5e63,#a9abaf);--line:light-dark(#d9dadc,#3a3c40);--yes:light-dark(#14713f,#6ccf94);--warn:light-dark(#a51a20,#ff8f8b);--act:var(--ink);--on:var(--bg)}
 body[data-c=blue]{--act:light-dark(#1551a4,#8db7f5);--on:light-dark(#fff,#0c1a2e)}
 body[data-c=yellow]{--act:light-dark(#7a5600,#f5c63c);--on:light-dark(#fff,#1a1500)}
+body[data-c=bjj]{--act:light-dark(#6a3d9a,#c9adf2);--on:light-dark(#fff,#1d0b33)}
 body[data-c=red]{--act:light-dark(#b01c25,#ff8f8b);--on:light-dark(#fff,#2e0709)}
 :root[data-theme=light]{color-scheme:light}:root[data-theme=dark]{color-scheme:dark}
 *{box-sizing:border-box;min-width:0;touch-action:pan-x pan-y}.grip *{touch-action:none!important}button,summary{-webkit-user-select:none;user-select:none;-webkit-touch-callout:none}[hidden]{display:none!important}
@@ -62,6 +63,10 @@ main .ok{height:56px;padding:0;border-color:var(--act)}.ok svg{width:32px;height
 .hist summary,.hist.none{display:grid;grid-template-columns:minmax(0,1fr) minmax(0,1fr);gap:12px;padding:10px 0;align-items:center}.hist b{font-weight:600}.hist summary span,.hist.none span{color:var(--mut);text-align:right}
 .hist ol{padding-bottom:12px}.hist li{display:grid;grid-template-columns:70px minmax(0,1fr) 58px;gap:8px;align-items:center}.hist li button{border:0;padding:0;text-align:left;text-decoration:underline;text-underline-offset:3px;font-weight:400;min-height:44px}.hist small{color:var(--mut)}.hist em{font-style:normal;font-size:15px;text-align:right;color:var(--mut)}.hist em.better{color:var(--yes);font-weight:700}
 .bjj li{display:grid;grid-template-columns:70px minmax(0,1fr);gap:8px;align-items:center;border-top:1px solid var(--line);padding:4px 0}.bjj ul,.bjj{margin-top:10px}.bjj button{border:0;padding:0;text-align:left;text-decoration:underline;text-underline-offset:3px;font-weight:400;min-height:44px}.bjj small{display:block;color:var(--mut)}
+.kinds{display:grid;grid-template-columns:1fr 1fr;gap:10px;margin-top:16px}main .kinds button{min-height:60px}main .kinds button[aria-pressed=true]{background:var(--act);border-color:var(--act);color:var(--on)}
+.learned li{border-top:1px solid var(--line);padding:10px 0 16px}.learned h3{margin:0;font-size:19px;font-weight:700;overflow-wrap:anywhere}.learned li .note{margin:-4px 0 8px;overflow-wrap:anywhere}main .off{border:0;background:none;width:44px;min-height:44px;margin-right:-12px;padding:0;font-size:24px;font-weight:400;color:var(--mut)}.learned .quiet{justify-self:start;margin:0}.new{grid-template-columns:1fr auto;align-items:end}
+.figs{display:flex;gap:14px;overflow-x:auto;scroll-snap-type:x mandatory;scroll-padding-left:20px;margin:4px -20px 0;padding:0 20px 12px;scrollbar-width:none}.figs::-webkit-scrollbar{display:none}main .figs li{display:block;flex:none;scroll-snap-align:start;border:0;padding:0}.figs li div{background-size:100% auto;background-repeat:no-repeat;background-color:#fff;border:1px solid var(--line);border-radius:10px}.figs p{margin-top:8px;font-size:16px;line-height:1.35}.credit{font-size:13px;color:var(--mut);margin-bottom:6px}.learned .more summary{min-height:44px}
+.cues>ol>li{grid-template-columns:70px minmax(0,1fr)}.cues>ol>li span{overflow-wrap:anywhere;white-space:pre-line}
 .steps{list-style:decimal;padding-left:22px;display:grid;gap:10px;margin-top:18px}main input[type=file]{padding:10px}
 .me{margin:20px 0 0 15%;padding:12px 16px;border-radius:12px;background:var(--act);color:var(--on);overflow-wrap:anywhere}.it{margin-top:18px;overflow-wrap:anywhere}.it>*+*,.it li+li{margin-top:8px}.it>*+.card{margin-top:18px}.it>ul{list-style:disc;padding-left:20px}
 .card{border:1.5px solid var(--act);border-radius:12px;padding:14px 16px 16px}.card ul{margin:6px 0 12px}.card li{padding:7px 0;margin:0!important;border-bottom:1px solid var(--line)}.card small{display:block;font-size:15px;color:var(--mut)}.card small.warn{color:var(--warn)}.card [role=status]{color:var(--yes);font-weight:700}
@@ -76,8 +81,8 @@ section>.hist{border-bottom:1px solid var(--line)}section>.hist:last-child{borde
 #chart{position:relative;margin-top:10px}#chart svg{width:100%;height:230px;display:block;touch-action:pan-y}#chart text{fill:var(--mut);font-size:13px}.goal{fill:var(--yes);opacity:.16}#chart .gl,#chart .lv{fill:var(--ink);font-weight:700}.gr{stroke:var(--line)}.ln{fill:none;stroke:var(--ink);stroke-width:2}.pt{fill:var(--ink);stroke:var(--bg);stroke-width:2}
 #tip{white-space:nowrap;position:absolute;translate:-50% calc(-100% - 14px);background:var(--ink);color:var(--bg);padding:6px 10px;border-radius:6px;font-size:14px;pointer-events:none}
 nav{position:fixed;inset:auto 0 0;z-index:5;background:var(--bg);border-top:1px solid var(--line);padding-bottom:env(safe-area-inset-bottom)}
-nav div{max-width:600px;margin:auto;display:grid;grid-template-columns:1fr 1fr 1fr}
-nav button{height:62px;border:0;background:none;font-weight:600;font-size:18px;color:var(--mut)}nav [aria-current=page]{color:var(--ink);font-weight:800}
+nav div{max-width:600px;margin:auto;display:grid;grid-template-columns:repeat(4,1fr)}
+nav button{height:62px;padding:0;white-space:nowrap;border:0;background:none;font-weight:600;font-size:18px;color:var(--mut)}nav [aria-current=page]{color:var(--ink);font-weight:800}
 nav::before{content:"";position:absolute;inset:-1px 0 auto;height:4px;background:var(--act);transform-origin:left;transform:scaleX(var(--left,0));transition:transform 1s linear}nav.go #rest{background:var(--act);color:var(--on)}
 .pause{display:flex;justify-content:space-between;align-items:center;gap:12px;font-weight:600}.pause .st{width:170px;grid-template-columns:48px 1fr 48px}.pause output{display:grid;place-items:center;border-block:1.5px solid var(--line);font-weight:700}
 @media(max-width:360px){.sets li{grid-template-columns:72px 10px minmax(0,1fr) 60px;gap:6px}.st{grid-template-columns:40px minmax(34px,1fr) 40px}#top small{display:none}}
@@ -89,7 +94,7 @@ nav::before{content:"";position:absolute;inset:-1px 0 auto;height:4px;background
 <header id="top" hidden><div><button data-do="go" data-n="-1" aria-label="Day before">‹</button><span id="date"></span><button id="fwd" data-do="go" data-n="1" aria-label="Day after">›</button></div>
 <label><span>Weight<small id="kgsay"></small></span><input id="kg" data-in="kg" inputmode="decimal" autocomplete="off" placeholder="kg"></label></header>
 <main></main>
-<nav aria-label="Pages"><div><button id="rest" data-do="tab" data-tab="day">Today</button><button data-do="tab" data-tab="history">History</button><button data-do="tab" data-tab="ask">Claude</button></div></nav>
+<nav aria-label="Pages"><div><button id="rest" data-do="tab" data-tab="day">Gym</button><button data-do="tab" data-tab="bjj">BJJ</button><button data-do="tab" data-tab="history">History</button><button data-do="tab" data-tab="ask">Claude</button></div></nav>
 <script type="module" src="app.js"></script>
 </body>
 </html>
