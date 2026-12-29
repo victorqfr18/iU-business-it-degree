@@ -92,9 +92,10 @@ def figure(p):
         d = g - sh; L = min(d.length, .60); n = d.normalized(); up, fo = .29, .315; k = (up * up - fo * fo + L * L) / (2 * L); q = V((-1, s * .5, 0)); q = (q - n * q.dot(n)).normalized(); e = sh + n * k + q * math.sqrt(max(up * up - k * k, 0)); w = g + (e - g).normalized() * .06
         core += [(T(.40, s * .125, -.035), T(.17, s * .06, -.052), .066, .042), (T(.40, s * .06, .055), T(.415, s * .115, .035), .060, .052), (T(.56, s * .02, -.02), T(.485, s * .15, -.02), .04, .042)]
         arms += [(sh, sh, .064, .064), (sh, e, .05, .038), (sh.lerp(e, .38), sh.lerp(e, .72), .042, .038), (e, w, .037, .026), (e.lerp(w, .15), e.lerp(w, .45), .041, .036), (g + V((-.03, 0, -.02)), g + V((.03, 0, .02)), .034, .032), (w, g, .026, .03)]
-        hip, kn = T(-.005, s * .085, .02), V((P.x - .01, Y0 + s * .115, P.z + .005)); an = kn + sd * .415; x = (kn - hip).normalized(); up_ = V((-x.z, 0, x.x))
+        hip, kn = T(-.005, s * .085, .02), V((P.x - .01, Y0 + s * .115, P.z + .005)); an = kn + sd * .44; x = (kn - hip).normalized(); up_ = V((-x.z, 0, x.x))
+        # The toes point down a little, so the feet stay clear of the roller
         core += [(hip, kn, .086, .054), (hip.lerp(kn, .28) + up_ * .016, hip.lerp(kn, .70) + up_ * .017, .070 + .006 * p, .054 + .008 * p), (hip.lerp(kn, .70) + up_ * .012 + V((0, -s * .022, 0)), hip.lerp(kn, .88) + up_ * .010 + V((0, -s * .024, 0)), .042 + .006 * p, .036 + .004 * p), (kn + (up_ + sf).normalized() * .018, kn + (up_ + sf).normalized() * .018, .042, .042),
-                 (kn, an, .054, .034), (kn.lerp(an, .2) - sf * .02, kn.lerp(an, .48) - sf * .018, .046, .038), (an - sf * .03 + sd * .05, an + sf * .15 + sd * .062, .037, .028), (an, an + sf * .09 + sd * .035, .036, .03)]
+                 (kn, an, .054, .034), (kn.lerp(an, .2) - sf * .02, kn.lerp(an, .48) - sf * .018, .046, .038), (an - sf * .025 + sd * .045, an + sf * .125 + sd * .14, .036, .027), (an, an + sf * .05 + sd * .075, .035, .03)]
         legs.append((hip, kn, up_))
     def glow(v):
         m = np.zeros(len(v), np.float32); off = S(melt(v, arms, .022) - .012, .012)
