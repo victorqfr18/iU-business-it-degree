@@ -40,6 +40,7 @@ const TBB = [
   ['Sandbags', 'free weights', 'legs, glutes, core', 'Sandbag lunge', 'Rest the bag across your upper back', 'Touch your back knee down softly on each step', 'Letting your chest drop'],
   ['Kettlebells', 'free weights', 'glutes, back of the thighs, heart', 'Kettlebell swing, Goblet squat', 'Stand with the bell a foot in front of you', 'Snap your hips and let the bell float', 'Lifting it with your arms'],
   ['Mat area', 'floor area', 'core', 'Plank, Dead bug, Hollow hold', 'Take a mat and wipe it afterwards', 'Keep breathing through every hold', 'Letting your hips sag'],
+  ['Leg extension', 'machine', 'front of the thighs', 'Leg extension', 'Line your knees up with the bolt the arm turns on|Set the roller just above your feet', 'Straighten your legs, hold for a second|Take twice as long on the way down', 'Swinging the weight up|Lifting your hips off the seat'],
 ];
 const from = n => (i, ...a) => E(i + n, ...a);         // machine numbers go on where the first gym stops
 const E = (machine, name, sets, low, high, rest, cue, why, swap = null, more = {}) => ({ machine: 'm' + machine, name, sets, low, high, unit: 'reps', weight: true, rest, cue, why, swap: swap && { machine: 'm' + swap[0], name: swap[1] }, ...more });
@@ -76,7 +77,7 @@ export function fill(db) {
     const id = n + 1;
     db.run('INSERT INTO gyms (id, slug, name, accent, style, classes, staff_hash, join_code, budget, created) VALUES (?, ?, ?, ?, ?, ?, ?, ?, 25, ?)', id, g.slug, g.name, g.accent, g.style, JSON.stringify(readClasses(g.classes).classes), sha(g.staff), g.join, now);
     for (const [name, kind, muscles, moves, setup, how, avoid] of g.kit) db.run("INSERT INTO machines (gym_id, status, data, created) VALUES (?, 'live', ?, ?)", id, JSON.stringify({ name, kind, muscles: split(muscles, ','), moves: split(moves, ','), setup: split(setup, '|'), how: split(how, '|'), avoid: split(avoid, '|'), check: '', people: false }), now);
-    // Rendered by models/lat_pulldown.py, in this gym's colour
+    // Rendered by the scripts in models/, in this gym's colour
     if (g.clips) for (const [name, f] of Object.entries(g.clips)) { const read = x => fs.readFileSync(new URL(`../media/${f}.${x}`, import.meta.url)), mp4 = read('mp4'); db.run('UPDATE machines SET photo = ?, clip = ?, clip_v = ? WHERE gym_id = ? AND json_extract(data, ?) = ?', read('jpg'), mp4, sha(mp4).slice(0, 12), id, '$.name', name); }
     db.run("INSERT INTO members (id, gym_id, name, code_hash, consent_at, profile, plan, plan_status, created) VALUES (?, ?, ?, ?, ?, ?, ?, 'ready', ?)", id, id, g.member, sha(g.code.replaceAll('-', '')), now, JSON.stringify(g.profile), JSON.stringify(g.plan), now);
     for (const [days, s, i, ...sets] of g.did) { const e = g.plan.sessions[s].exercises[i]; db.run('INSERT INTO logs VALUES (?, ?, ?, ?)', id, ago(days), `${e.machine}:${e.name}`, JSON.stringify({ name: e.name, session: g.plan.sessions[s].name, unit: e.unit, sets: sets.map(([kg, r]) => ({ kg, r, done: true })) })); }

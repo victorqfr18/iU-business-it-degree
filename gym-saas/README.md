@@ -49,7 +49,11 @@ blender/bin/python models/lat_pulldown.py frames --size 800 --samples 16 --frame
 sh models/loop.sh frames media/lat-pulldown-name
 ```
 
-Rendering takes about ten minutes on four processor cores. The model is our own and copies no manufacturer's machine or logo.
+Rendering takes about ten minutes on four processor cores. The lat pulldown is our own design.
+
+`models/leg_extension.py` is a real machine, measured from one photo on the gym's website. With `--still 0 --match` it renders from where the photographer stood, so you can lay it over the photo and see how well it fits. What the photo doesn't show, such as the back, is a guess. No maker's name or logo is on it, and the photo itself isn't in this repository because it belongs to the gym.
+
+`models/common.py` holds what every machine needs: materials, the figure, the studio.
 
 ## What Claude costs
 
