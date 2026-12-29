@@ -101,10 +101,13 @@ def pose(p):                              # p: 0 with the arms long, 1 with the 
 STEP = .0065
 def body(p):
     bar, core, arms, info, (H, u, f) = pose(p); lo, hi = np.array([-.42, -.72, .0]), np.array([.70, .72, 1.80]); n = np.ceil((hi - lo) / STEP).astype(int); D = np.full(n, .1, np.float32)
-    # In blocks, so it fits in memory
-    ax = [lo[i] + STEP * np.arange(n[i], dtype=np.float32) for i in range(3)]
-    for z0 in range(0, n[2], 40):
-        P = np.stack(np.meshgrid(ax[0], ax[1], ax[2][z0:z0 + 40], indexing='ij'), -1).astype(np.float32); D[:, :, z0:z0 + 40] = smin(melt(P, core, .035), melt(P, arms, .022), .03)
+    # Only the blocks the skin runs through are worked out in full. The rest is simply inside or outside
+    ax = [lo[i] + STEP * np.arange(n[i], dtype=np.float32) for i in range(3)]; B = 12; f_ = lambda P: smin(melt(P, core, .035), melt(P, arms, .022), .03)
+    at = np.stack(np.meshgrid(*[np.arange(0, k, B) for k in n], indexing='ij'), -1).reshape(-1, 3); mid = f_((lo + STEP * (at + (B - 1) / 2)).astype(np.float32)); reach = STEP * B * .87 + .03
+    for (x, y, z), d in zip(at, mid):
+        c = (slice(x, x + B), slice(y, y + B), slice(z, z + B))
+        if d < -reach: D[c] = -.1
+        elif d < reach: D[c] = f_(np.stack(np.meshgrid(ax[0][c[0]], ax[1][c[1]], ax[2][c[2]], indexing='ij'), -1).astype(np.float32))
     v, fc, _, _ = marching_cubes(D, 0, spacing=(STEP,) * 3); v = (v + lo).astype(np.float32)
     # Which skin lies over the lats and the biceps
     q = v - np.array(H); a, y, w = q @ np.array(u), np.abs(q[:, 1]), q @ np.array(f); S = lambda x, e=.010: np.clip(x / e + .5, 0, 1)

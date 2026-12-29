@@ -45,11 +45,11 @@ A machine can have a short MP4 loop, up to 4 MB, added on its staff page. Member
 
 ```
 python3.13 -m venv blender && blender/bin/pip install bpy==5.3.1 numpy scikit-image
-blender/bin/python models/lat_pulldown.py frames --size 800 --samples 32 --frames 48 --accent '#1551a4'
+blender/bin/python models/lat_pulldown.py frames --size 800 --samples 16 --frames 48 --accent '#1551a4'
 sh models/loop.sh frames media/lat-pulldown-name
 ```
 
-Rendering takes about half an hour on four processor cores. The model is our own and copies no manufacturer's machine or logo.
+Rendering takes about ten minutes on four processor cores. The model is our own and copies no manufacturer's machine or logo.
 
 ## What Claude costs
 
