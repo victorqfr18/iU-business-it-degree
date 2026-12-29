@@ -261,6 +261,17 @@ export function weekWeight(days, mon) {
 }
 export const latest = (days, before) => { const d = Object.keys(days).filter(x => x < before && days[x].kg > 0).sort().at(-1); return d ? { date: d, kg: days[d].kg } : null; };
 
+/* ---------- BJJ ---------- */
+export const KINDS = { class: 'Class', open: 'Open mat' }, kind = b => b?.kind === 'open' ? 'open' : 'class';
+// The techniques of a day, always as copies. Anything else that got in there is left out
+export const moves = b => (Array.isArray(b?.moves) ? b.moves : []).filter(x => typeof x?.m === 'string' && x.m.trim()).map(x => ({ m: x.m, cue: typeof x.cue === 'string' ? x.cue : '' }));
+// Every technique logged, the latest first, with the cues of each day
+export function moveLog(days) {
+  const out = new Map();
+  for (const date of Object.keys(days).filter(d => days[d].bjj?.done).sort().reverse()) for (const { m, cue } of moves(days[date].bjj)) out.set(m, [...(out.get(m) ?? []), { date, cue: cue.trim() }]);
+  return [...out].map(([m, at]) => ({ m, at }));
+}
+
 /* ---------- text for Claude ---------- */
 const named = v => v && v !== USUAL ? ` (${v})` : '';
 export function dayText(plan, days, date) {
@@ -275,7 +286,10 @@ export function dayText(plan, days, date) {
     if (left.length) out.push(`Not done: ${left.join(', ')}`);
   }
   if (d.off && out.length === 1 + !!d.kg + !!d.waist + !!d.arm && !d.bjj?.done) { const p = plan.week[dow(date)].do; out.push(`Didn’t train${plan.sessions[p] ? ' (a lifting day in the plan)' : p === 'bjj' ? ' (a BJJ day in the plan)' : ''}`); }
-  if (d.bjj?.done) out.push(`BJJ${d.bjj.taught ? `. Taught: ${d.bjj.taught}` : ''}${d.bjj.stuck ? `. Struggled with: ${d.bjj.stuck}` : ''}`);
+  if (d.bjj?.done) {
+    out.push(`BJJ, ${KINDS[kind(d.bjj)].toLowerCase()}`, ...moves(d.bjj).map(x => `- ${x.m}${x.cue.trim() ? `. Cues: ${x.cue.trim()}` : ''}`));
+    if (d.bjj.taught?.trim()) out.push(`${kind(d.bjj) === 'open' ? 'Worked on' : 'Learned'}: ${d.bjj.taught.trim()}`); if (d.bjj.stuck?.trim()) out.push(`Struggled with: ${d.bjj.stuck.trim()}`);
+  }
   if (d.note) out.push(d.note);
   return out.join('\n');
 }
@@ -318,6 +332,7 @@ How to answer
 - Lead with the answer. Plain words, short sentences, usually under 120 words. No headings and no tables.
 - Use only what is in the log or what I tell you. If something you need isn't there, say so and don't guess.
 - Weights are in kg. Results on different machines can't be compared. In a deload the sets are fewer on purpose. All sets at the top of the range means one step up. A machine's next pin is only known if it is in the log. "(failure)" after a set means I took that set to failure. Without it, I didn't mark it.
+- I also train BJJ. Those days list the techniques, with my own cues.
 - If I mention pain, tell me to leave out what hurts, and to see a doctor or physio if it lasts or is sharp. Don't diagnose.
 
 You can't change the log. You can suggest a block, and I tap to save it. Put it at the very end, one exercise a line, with the exercise names exactly as in the plan and the session's name on the first line. Leave out what doesn't change.
@@ -366,6 +381,7 @@ export function readBackup(text) {
   for (const [date, x] of Object.entries(d.days ?? {})) {
     if (!/^\d{4}-\d\d-\d\d$/.test(date) || !plain(x)) continue;
     const y = { ...x, kg: n(x.kg), waist: n(x.waist), arm: n(x.arm) };
+    const w = v => typeof v === 'string' ? v : null; if (x.bjj != null) y.bjj = plain(x.bjj) ? { done: x.bjj.done === true, kind: kind(x.bjj), taught: w(x.bjj.taught), stuck: w(x.bjj.stuck), moves: moves(x.bjj) } : null;
     if (plain(x.work)) y.work = { ...x.work, ex: Object.fromEntries(Object.entries(x.work.ex ?? {}).filter(([id, e]) => /^[\w-]+$/.test(id) && (e === null || plain(e))).map(([id, e]) => [id, e && { ...e, ...(e.sets ? { sets: e.sets.map(s => ({ kg: n(s.kg), r: n(s.r) ?? 0, done: !!s.done, ...(n(s.t) ? { t: s.t } : {}), ...(s.fail === true ? { fail: true } : {}) })) } : {}) }])) };
     if (y.work?.plan && !d.plan.current.sessions[y.work.plan]) continue;
     days[date] = y;
