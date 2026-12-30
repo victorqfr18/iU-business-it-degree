@@ -11,7 +11,7 @@ let S = { plan: {}, days: {}, sure: {}, status: 'ok' }, ui = { tab: 'day', date:
 
 let read = {}, planNow = null, wrong = '';
 // The plan with the targets set by hand, worked out once for each change
-const plan = () => { const { current: c, targets: t, order: o } = S.plan; if (read.c !== c || read.t !== t || read.o !== o) { read = { c, t, o }; wrong = c ? L.mistake(c) : ''; planNow = c && !wrong ? L.withOrder(L.withTargets(c, t), o) : null; } return planNow; };
+const plan = () => { const { current: c, targets: t, order: o, swap: w } = S.plan; if (read.c !== c || read.t !== t || read.o !== o || read.w !== w) { read = { c, t, o, w }; wrong = c ? L.mistake(c) : ''; planNow = c && !wrong ? L.withChanges(c, { targets: t, order: o, swap: w }) : null; } return planNow; };
 const D = (d = ui.date) => S.days[d] ?? {}, save = patch => store.save('days/' + ui.date, patch);
 const planned = () => plan().week[L.dow(ui.date)].do;
 
@@ -26,9 +26,13 @@ function exercise(ex) {
   const sets = e?.sets ?? t.sets.map(s => ({ ...s, done: false }));
   return { ex, e, v, count: e?.sets ? sets.length : count, t, sets, done: L.doneSets(e), full: count === 0 && !e?.sets || sets.length > 0 && sets.every(s => s.done) };
 }
-const exOf = id => L.byId(plan(), sessionId(), id, S.days);
-const all = () => { const own = plan().sessions[sessionId()].ex, more = Object.entries(D().work?.ex ?? {}).filter(([id, e]) => e?.sets && !own.some(x => x.id === id)).map(([id]) => exOf(id)).filter(Boolean); return L.inOrder([...own, ...more], D().work?.order?.[sessionId()]).map(exercise); };
-const isExtra = id => !plan().sessions[sessionId()].ex.some(x => x.id === id);
+// The session as planned for this day, and with what you took out or swapped today
+const planEx = () => L.sessionOn(plan(), sessionId(), ui.date), own = () => L.dayOn(plan(), sessionId(), D().work, ui.date), swaps = () => D().work?.swap?.[sessionId()] ?? {};
+const exOf = id => own().find(x => x.id === id) ?? L.byId(plan(), sessionId(), id, S.days);
+const all = () => { const mine = own(), more = Object.entries(D().work?.ex ?? {}).filter(([id, e]) => e?.sets && !mine.some(x => x.id === id)).map(([id]) => exOf(id)).filter(Boolean); return (more.length ? L.inOrder([...mine, ...more], D().work?.order?.[sessionId()]) : mine).map(exercise); };
+const isExtra = id => !own().some(x => x.id === id);
+// The planned exercise whose place this one has today. Nothing for an extra
+const slotOf = id => { const x = own().find(e => e.id === id); return x ? x.slot && swaps()[x.slot] != null ? x.slot : id : null; };
 const total = list => list.reduce((n, x) => n + x.count, 0), made = list => list.reduce((n, x) => n + x.done.length, 0);
 const wants = x => !x.ex.unit && x.sets.some(s => s.kg == null);
 const goal = x => wants(x) ? `${x.t.prev ? `one pin above ${L.working(x.t.prev.sets, x.ex.lo)}` : 'find a weight'}, ${x.sets.map(s => s.r).join(', ')}` : L.write(x.sets, x.ex.unit);
@@ -47,28 +51,58 @@ const viewUndo = () => ui.undo ? `<section class="undo"><p role="status">${esc(u
 // Another order for today, for when a machine is busy. It stays with the day unless it's kept for the session
 const grip = ex => `<button class="grip" id="g-${ex.id}" aria-label="Move ${esc(ex.name)}: drag, or use the up and down arrow keys"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M5 9h14M5 15h14"/></svg></button>`;
 const after = id => { const l = all().filter(x => x.count); return l.slice(l.findIndex(x => x.ex.id === id) + 1).find(x => !x.full); };
-const viewOrder = (list, s) => { const own = list.filter(x => !isExtra(x.ex.id)); return own.every((x, i) => x.ex.id === s.ex[i].id) ? '' : `<div class="order"><p>${ui.date === today() ? 'Order changed for today' : 'Order changed for this day'}</p><button class="quiet" data-do="usual">Back to the usual order</button><button class="quiet" data-do="keep">Keep it for every ${esc(s.name)}</button></div>`; };
+const viewOrder = (list, s) => { const k = sessionId(), usual = L.dayOn(plan(), k, { ...D().work, order: null }, ui.date), mine = list.filter(x => !isExtra(x.ex.id)); return mine.every((x, i) => x.ex.id === usual[i].id) ? '' : `<div class="order"><p>${ui.date === today() ? 'Order changed for today' : 'Order changed for this day'}</p><button class="quiet" data-do="usual">Back to the usual order</button><button class="quiet" data-do="keep">Keep it for every ${esc(s.name)}</button></div>`; };
 function viewLift() {
   const id = sessionId(), s = plan().sessions[id], list = all(), prev = L.upcoming(plan(), S.days, ui.date).prev, away = D().work?.away, out = list.filter(x => x.count === 0);
   const openId = ui.open ?? list.find(x => !x.full)?.ex.id;
   return `<section class="head"><h1>${esc(s.name)}</h1><div class="bar" role="img" aria-label="${made(list)} of ${total(list)} sets done"><i style="width:${made(list) / total(list) * 100}%"></i></div>
   <details id="setup" ${ui.setup ? 'open' : ''}><summary><span data-live="status">${status(list)}</span><u>Change</u></summary><div class="form">
     <label>Session<select id="sess" data-in="sess" ${started() ? 'disabled' : ''}>${Object.entries(plan().sessions).map(([k, x]) => `<option value="${k}" ${k === id ? 'selected' : ''}>${esc(x.name)}</option>`).join('')}</select></label>
-    <label>Today<select id="mode" data-in="mode">${Object.entries(L.MODES).map(([k, n]) => `<option value="${k}" ${k === mode() ? 'selected' : ''}>${n}${/set/.test(n) ? '' : ` (${s.ex.reduce((t, x) => t + L.setsToday(x, k), 0)} sets)`}</option>`).join('')}</select></label>
+    <label>Today<select id="mode" data-in="mode">${Object.entries(L.MODES).map(([k, n]) => `<option value="${k}" ${k === mode() ? 'selected' : ''}>${n}${/set/.test(n) ? '' : ` (${own().reduce((t, x) => t + L.setsToday(x, k), 0)} sets)`}</option>`).join('')}</select></label>
     <label class="tick"><input type="checkbox" id="away" data-in="away" ${away ? 'checked' : ''}>Another gym today, so other machines</label>
-    ${viewPaste()}${started() ? viewFix() : ''}</div></details>
+    ${viewPaste()}${started() ? viewFix() : ''}${viewKept(id, s)}</div></details>
   <p class="note">${esc(mode() === 'deload' ? 'Same weights, a third fewer sets, stop 3 reps short.' : mode() === 'ill' ? 'Same weights, one set fewer, stop 2–3 reps short.' : s.cue)}${out.length ? ` Left out: ${esc(out.map(x => x.ex.name.toLowerCase()).join(', '))}.` : ''}${!started() && prev ? ` Last session: ${esc(plan().sessions[prev.plan].name)}, ${L.show(prev.date)}.` : ''}</p>${started() ? '' : skip()}</section>
-  <ol class="lifts">${list.filter(x => x.count).map(x => x.ex.id === openId ? viewOpen(x) : `<li class="shut ${x.full ? 'full' : ''}" id="l-${x.ex.id}"><button data-do="open" data-id="${x.ex.id}"><b>${esc(x.ex.name)}</b><span>${esc(x.done.length ? L.write(x.done, x.ex.unit) : goal(x))}${x.full ? verdict(x) : ''}</span></button>${grip(x.ex)}</li>`).join('')}</ol>${viewOrder(list, s)}
-  <details id="add" class="more" ${ui.add ? 'open' : ''}><summary>Add an exercise</summary><div class="form">${pickEx(id)}</div></details>`;
+  <ol class="lifts">${withGone(list.filter(x => x.count).map(x => [x.ex, x.ex.id === openId ? viewOpen(x) : `<li class="shut ${x.full ? 'full' : ''}" id="l-${x.ex.id}"><button data-do="open" data-id="${x.ex.id}"><b>${esc(x.ex.name)}</b><span>${esc(x.done.length ? L.write(x.done, x.ex.unit) : goal(x))}${x.full ? verdict(x) : ''}</span></button>${grip(x.ex)}</li>`]), s)}</ol>${viewOrder(list, s)}
+  <details id="add" class="more" ${ui.add ? 'open' : ''}><summary>Add an exercise</summary><div class="form"><label>Exercise<select id="addex" data-in="addex">${pickEx(id)}</select></label>${ui.swap ? '' : viewNew()}</div></details>`;
+}
+/* taken out or swapped, for today or for good */
+const forNow = () => ui.date === today() ? 'today' : 'on this day';
+// What's out today keeps a line in its place, so it's easy to put back
+function withGone(rows, s) {
+  const list = planEx(), sw = swaps(), at = rows.map(([ex]) => ex.slot && sw[ex.slot] != null ? ex.slot : ex.id), html = rows.map(r => r[1]);
+  list.forEach((e, i) => { if (sw[e.id] !== '' || rows.some(([ex]) => ex.id === e.id)) return; let j = -1; for (let n = i - 1; n >= 0 && j < 0; n--) j = at.lastIndexOf(list[n].id);
+    at.splice(j + 1, 0, e.id); html.splice(j + 1, 0, `<li class="gone"><p>${esc(e.name)} is out ${forNow()}</p><button class="quiet" data-do="putback" data-id="${e.id}">Put it back</button><button class="quiet" data-do="keepswap" data-id="${e.id}">Leave it out of every ${esc(s.name)}</button></li>`); });
+  if (ui.out?.date === ui.date && ui.out.slot === null && !rows.some(([ex]) => ex.id === ui.out.id)) html.push(`<li class="gone"><p>${esc(ui.out.name)} is out ${forNow()}</p><button class="quiet" data-do="putback" data-id="">Put it back</button></li>`);
+  return html.join('');
+}
+const viewKept = (k, s) => { const l = Object.entries(s.swap ?? {}).filter(([id, v]) => typeof v?.to === 'string' && s.base.some(e => e.id === id)), name = to => [...Object.values(plan().sessions).flatMap(x => x.base)].find(e => e.id === to)?.name ?? to;
+  return l.length ? `<div class="kept"><p>Changed in every ${esc(s.name)}</p><ul>${l.map(([id, v]) => `<li><span>${esc(s.base.find(e => e.id === id).name)}${v.to ? `, now ${esc(name(v.to))}` : ', left out'}</span><button class="quiet" data-do="unkeep" data-id="${esc(id)}">Put it back</button></li>`).join('')}</ul></div>` : ''; };
+const viewSwap = x => {
+  const { ex } = x, id = ex.id, slot = slotOf(id), stays = slot === id && swaps()[id] != null, many = all().filter(q => q.count).length > 1, s = plan().sessions[sessionId()], left = !x.full && after(id);
+  return `<div class="ends">${left ? `<button class="quiet" data-do="later" data-id="${id}">Busy? Do it later</button>` : ''}${x.full || stays ? '' : `<span class="swap"><span aria-hidden="true">Swap</span><select id="s-${id}" data-in="swapex" data-id="${id}" aria-label="Swap ${esc(ex.name)} for another exercise">${pickEx(sessionId(), 'Swap it for', ui.swap === id)}</select></span>`}${many ? `<button class="quiet" data-do="dropex" data-id="${id}" aria-label="Remove ${esc(ex.name)}">Remove${x.done.length ? `, with its ${x.done.length === 1 ? 'set' : `${x.done.length} sets`}` : ''}</button>` : ''}</div>${ui.swap === id ? `<div class="form">${viewNew()}</div>` : ''}
+  ${slot !== null && slot !== id ? `<div class="order"><p>Instead of ${esc(ex.instead)} ${forNow()}</p><button class="quiet" data-do="putback" data-id="${slot}">Back to ${esc(ex.instead)}</button><button class="quiet" data-do="keepswap" data-id="${slot}">Keep it for every ${esc(s.name)}</button></div>` : ''}`;
+};
+const setSlot = (slot, to, ex = {}) => save({ work: { plan: sessionId(), ...(slot === null ? {} : { swap: { [sessionId()]: { [slot]: to } } }), ex } });
+// Sets you did stay in the log under the old exercise. Only what was left of it goes
+const rest = e => e ? L.doneSets(e).length ? { sets: L.doneSets(e) } : null : undefined;
+function swapFor(id, ex) {
+  const slot = slotOf(id), e = D().work?.ex?.[id], r = rest(e), was = ui.open;
+  ui.out = { date: ui.date, slot, id, entry: e ?? null, prev: slot === null ? null : swaps()[slot] ?? null, name: exOf(id).name }; if (slot === null) ui.out = null;
+  setSlot(slot, ex.id === slot ? null : ex.extra ? ex.name : ex.id, { ...(r === undefined ? {} : { [id]: r }), ...(ex.extra ? { [ex.id]: { name: ex.name } } : {}) });
+  if (slot === null || ex.extra) saveSets(ex.id, exercise(exOf(ex.id)).sets, ex.extra ? { name: ex.name } : {});
+  Object.assign(ui, { open: ex.id, more: null, swap: null, name: null }); draw(); $('.open')?.scrollIntoView({ block: 'center' });
 }
 // Everything you train on other days, and what you added yourself before. Each is there once, and not when it's on today's page already
-const pickEx = id => {
+const everyEx = s => [...s.ex, ...s.base];
+const pickEx = (id, first = 'Pick one', on = !ui.swap) => {
   const has = new Set(all().map(x => x.ex.id)), left = l => l.filter(e => !has.has(e.id) && has.add(e.id)).map(e => `<option value="${esc(e.id)}">${esc(e.name)}</option>`).join('');
   const own = [...new Set(Object.values(S.days).flatMap(d => Object.entries(d?.work?.ex ?? {})).filter(([k, e]) => k.startsWith('x-') && e?.name).map(([k]) => k))].map(exOf).filter(Boolean).sort((a, b) => a.name.localeCompare(b.name, 'en'));
-  const groups = [...Object.entries(plan().sessions).filter(([k]) => k !== id).map(([, s]) => [s.name, left(s.ex)]), ['Added before', left(own)]].filter(([, l]) => l);
-  return `<label>Exercise<select id="addex" data-in="addex"><option value="">Pick one</option>${groups.map(([n, l]) => `<optgroup label="${esc(n)}">${l}</optgroup>`).join('')}<option ${ui.name == null ? '' : 'selected'}>${NEW}</option></select></label>${ui.name == null ? '' : `<div class="two new"><label>What is it called?<input id="newname" data-in="newname" autocomplete="off" maxlength="60" value="${esc(ui.name)}"></label><button data-do="addex">Add</button></div>`}`;
+  const groups = [...Object.entries(plan().sessions).sort(([a], [b]) => (b === id) - (a === id)).map(([, s]) => [s.name, left(everyEx(s))]), ['Added before', left(own)]].filter(([, l]) => l);
+  return `<option value="">${first}</option>${groups.map(([n, l]) => `<optgroup label="${esc(n)}">${l}</optgroup>`).join('')}<option ${ui.name == null || !on ? '' : 'selected'}>${NEW}</option>`;
 };
+const viewNew = () => ui.name == null ? '' : `<div class="two new"><label>What is it called?<input id="newname" data-in="newname" autocomplete="off" maxlength="60" value="${esc(ui.name)}"></label><button data-do="addex">${ui.swap ? 'Swap' : 'Add'}</button></div>`;
 const addEx = ex => {
+  if (swaps()[ex.id] === '') setSlot(ex.id, null);   // it was only out for today
   if (isExtra(ex.id) && !D().work?.ex?.[ex.id]?.sets) { if (ex.extra) begin(ex); saveSets(ex.id, exercise(ex).sets, ex.extra ? { name: ex.name } : {}); }
   Object.assign(ui, { open: ex.id, more: null, add: false, name: null }); draw(); $('.open')?.scrollIntoView({ block: 'center' });
 };
@@ -89,12 +123,11 @@ function viewOpen(x) {
     <div class="st"><button data-do="rep" data-id="${id}" data-i="${i}" data-n="${ex.unit === 's' ? -5 : -1}" id="m-${id}-${i}" aria-label="Fewer">−</button><input id="r-${id}-${i}" data-in="r" data-id="${id}" data-i="${i}" inputmode="numeric" autocomplete="off" value="${s.r}" aria-label="Set ${i + 1}, ${ex.unit === 's' ? 'seconds' : 'reps'}"><button data-do="rep" data-id="${id}" data-i="${i}" data-n="${ex.unit === 's' ? 5 : 1}" id="p-${id}-${i}" aria-label="More">+</button></div>
     <button class="ok" data-do="set" data-id="${id}" data-i="${i}" id="t-${id}-${i}" aria-pressed="${!!s.done}" aria-label="Set ${i + 1} done"><svg viewBox="0 0 24 24"><path d="M5 12.5l5 5L19 7"/></svg></button>${i === sets.length - 1 || s.fail ? `<label class="tick fail"><input type="checkbox" id="f-${id}-${i}" data-in="fail" data-id="${id}" data-i="${i}" ${s.fail ? 'checked' : ''} aria-label="Set ${i + 1} to failure">To failure</label>` : ''}</li>`).join('')}</ol>
   ${viewHold(x)}<p class="warn" id="odd" ${oddOf(x) ? '' : 'hidden'}>${esc(oddOf(x))}</p>
-  ${!x.full && after(id) ? `<button class="quiet" data-do="later" data-id="${id}">Busy? Do it later</button>` : ''}
+  ${viewSwap(x)}
   <details class="more" id="more" data-id="${id}" ${ui.more === id ? 'open' : ''}><summary>${v === L.OTHER ? 'Name this machine, sets, rest, note' : L.versions(ex) && v !== L.USUAL ? `${esc(L.machine(v))}, sets, rest, note` : L.versions(ex) ? 'Machine, sets, rest, note' : 'Sets, rest, note'}</summary><div class="form">
     ${L.versions(ex) ? `<label>Machine<select id="v-${id}" data-in="v" data-id="${id}">${machines(x).map(n => `<option value="${esc(n)}" ${n === v ? 'selected' : ''}>${esc(L.machine(n))}</option>`).join('')}</select></label>${viewName(x)}` : ''}
     <div class="two"><button data-do="addset" data-id="${id}">Add a set</button><button data-do="dropset" data-id="${id}" ${sets.length < 2 || sets.at(-1).done ? 'disabled' : ''}>Remove a set</button></div>
     <div class="pause"><span>Rest after a set</span><div class="st"><button data-do="restby" data-id="${id}" data-n="-15" id="rl-${id}" aria-label="15 seconds less">−</button><output id="ro-${id}">${L.mmss(L.restFor(ex, S.plan.rest))}</output><button data-do="restby" data-id="${id}" data-n="15" id="rm-${id}" aria-label="15 seconds more">+</button></div></div>
-    ${isExtra(id) && !x.done.length ? `<button data-do="dropex" data-id="${id}">Take this exercise out</button>` : ''}
     <label>Seat, pin, how it felt<input id="n-${id}" data-in="lnote" data-id="${id}" autocomplete="off" value="${esc(e?.note)}"></label></div></details></li>`;
 }
 const oddOf = x => x.sets.map(s => L.odd(x.ex, s.kg, x.t.prev)).find(Boolean) ?? '';
@@ -296,7 +329,7 @@ function viewHistory() {
   const ws = weeksOf(), w = ws.at(-1);
   const now = today(), sl = L.sliding(plan(), S.days, now), tr = L.trend(plan(), S.days, now), n = tr.up.length + tr.same.length + tr.down.length;
   const classes = Object.keys(S.days).filter(d => S.days[d].bjj?.done).sort().reverse(), month = classes.filter(d => d > L.shift(now, -28)).length;
-  const extras = [...new Set(Object.values(S.days).flatMap(d => Object.keys(d?.work?.ex ?? {})).filter(id => id.startsWith('x-')))].map(id => L.byId(plan(), Object.keys(plan().sessions)[0], id, S.days)).filter(ex => ex && L.history(S.days, ex.id).length);
+  const extras = [...new Set(Object.values(S.days).flatMap(d => Object.keys(d?.work?.ex ?? {})).filter(id => !Object.values(plan().sessions).some(s => s.ex.some(e => e.id === id))))].map(id => L.byId(plan(), Object.keys(plan().sessions)[0], id, S.days)).filter(ex => ex && L.history(S.days, ex.id).length);
   return `<section class="head"><h1>History</h1><button class="main" data-do="copy" data-what="brief">Copy 4 weeks for a new chat</button></section>
   <section><h2>Weight</h2>${ws.length > 1 ? '<div id="chart"><svg role="img" aria-label="Weekly average weight against the goal"></svg><div id="tip" hidden></div></div>' : `<p class="note">${w ? `${w.avg} kg in the week of ${L.show(w.m, L.DM)}. The chart starts with a second week.` : 'No weigh-ins yet.'}</p>`}${last('waist') ? `<p>Waist: ${last('waist')}</p>` : ''}${last('arm') ? `<p>Arm: ${last('arm')}</p>` : ''}</section>
   ${viewFoodDays()}${n ? `<section><h2>Strength</h2><p>Against four weeks ago: ${[[tr.up, 'up'], [tr.same, 'the same'], [tr.down, 'down']].filter(([l]) => l.length).map(([l, w]) => `${l.length} ${w}`).join(', ')}.${tr.down.length && sl.length < 3 ? ` Down: ${esc(tr.down.join(', '))}.` : ''}</p>${sl.length > 2 ? `<p class="warn">${sl.length} lifts went down twice in a row: ${esc(sl.join(', '))}. If sleep or energy is low too, your plan says to deload early.</p>` : ''}</section>` : ''}
@@ -411,7 +444,7 @@ document.addEventListener('focusout', () => setTimeout(() => { if (held && !typi
 const setOrder = ids => save({ work: { order: { [sessionId()]: L.inOrder(all(), ids, x => x.ex.id).map(x => x.ex.id) } } });
 // What's half done stays open. Otherwise the first one left to do opens
 function moved(ids, id) { const open = $('.open')?.id.slice(2), x = open && pick(open); setOrder(ids); ui.open = x && !x.full && (x.done.length || ui.open && open !== id) ? open : null; ui.more = null; }
-const idsOf = ol => [...ol.children].map(li => li.id.slice(2));
+const idsOf = ol => [...ol.children].filter(li => li.id).map(li => li.id.slice(2));
 let drag = null;
 function place() {
   const { li, ol, grab, y } = drag, box = e => e.getBoundingClientRect(); li.style.transform = '';
@@ -446,7 +479,7 @@ function saveSets(id, sets, extra = {}) {
   if (!D().work?.from && ui.date === today() && sets.some(s => s.done)) w.from = Date.now();
   save({ work: w, ...(D().off && w.ex[id].sets.some(s => s.done) ? { off: false } : {}) });
 }
-const go = (d, tab) => { ui.date = d > today() ? today() : d; Object.assign(ui, { open: null, more: null, setup: false, paste: '', add: false, name: null, undo: null, move: '', newmove: null }); shut(); if (tab) ui.tab = tab; draw(); scrollTo(0, 0); };
+const go = (d, tab) => { ui.date = d > today() ? today() : d; Object.assign(ui, { open: null, more: null, setup: false, paste: '', add: false, name: null, swap: null, out: null, undo: null, move: '', newmove: null }); shut(); if (tab) ui.tab = tab; draw(); scrollTo(0, 0); };
 const flash = (b, t) => { const was = b.textContent; b.textContent = t; setTimeout(() => { if (b.isConnected) b.textContent = was; }, 2500); };
 // A new exercise needs its name in the log before anything can be looked up by its id
 const saveAims = good => { const t = {}; for (const g of good) (t[g.k] ??= {})[g.ex.id] = { from: today(), sets: g.sets.map(s => ({ kg: s.kg ?? null, r: s.r })), why: 'Agreed with Claude.' }; store.save('plan/targets', t); };
@@ -486,9 +519,21 @@ const DO = {
   addex: () => {
     const n = (ui.name ?? '').trim(); if (!n) { $('#newname').focus(); return; }
     // A name from the list is that exercise; anything else is new
-    const ex = Object.values(plan().sessions).flatMap(s => s.ex).find(e => e.name.toLowerCase() === n.toLowerCase()) ?? L.extra(n); if (ex.id !== 'x-') addEx(ex);
+    const got = Object.values(plan().sessions).flatMap(everyEx).find(e => e.name.toLowerCase() === n.toLowerCase()), ex = got ? exOf(got.id) : L.extra(n); if (ex.id === 'x-') return;
+    if (!ui.swap) return addEx(ex); if (all().some(x => x.ex.id === ex.id)) { Object.assign(ui, { open: ex.id, more: null, swap: null, name: null }); return draw(); } swapFor(ui.swap, ex);
   },
-  dropex: b => { save({ work: { ex: { [b.dataset.id]: null } } }); ui.open = ui.more = null; draw(); },
+  dropex: b => {
+    const id = b.dataset.id, slot = slotOf(id), stays = slot === id && swaps()[id] != null, e = D().work?.ex?.[id] ?? null, put = stays ? null : slot;   // stays: only here for the sets done before it was swapped
+    ui.out = { date: ui.date, slot: put, id, entry: e, prev: put === null ? null : swaps()[put] ?? null, name: exOf(id).name };
+    setSlot(put, '', e ? { [id]: null } : {}); Object.assign(ui, { open: null, more: null, swap: null, name: null }); draw(); $('.lifts .gone')?.scrollIntoView({ block: 'nearest' });
+  },
+  putback: b => {
+    const slot = b.dataset.id || null, o = ui.out?.date === ui.date && ui.out.slot === slot ? ui.out : null, now = slot && own().find(x => x.slot === slot && swaps()[slot]), r = now ? rest(D().work?.ex?.[now.id]) : undefined;
+    setSlot(slot, o?.prev ?? null, { ...(r === undefined ? {} : { [now.id]: r }), ...(o?.entry ? { [o.id]: o.entry } : {}) }); ui.out = null; Object.assign(ui, { open: o?.id ?? slot, more: null, swap: null, name: null }); draw(); $('.open')?.scrollIntoView({ block: 'center' });
+  },
+  // From this day on, in this session. The plan itself isn't touched, so it can always go back
+  keepswap: b => { const slot = b.dataset.id, k = sessionId(), to = swaps()[slot], root = planEx().find(e => e.id === slot)?.slot ?? slot; if (to == null) return; store.save('plan/swap', { [k]: { [root]: to === root ? null : { to, from: ui.date } } }); setSlot(slot, null); ui.out = null; draw(); },
+  unkeep: b => { store.save('plan/swap', { [sessionId()]: { [b.dataset.id]: null } }); draw(); },
   paste: () => { const read = readAll(); saveRead(read.filter(g => !g.bad)); ui.paste = read.filter(g => g.bad).map(g => g.line).join('\n'); ui.setup = !!ui.paste; draw(); scrollTo(0, 0); },
   aims: () => { saveAims(aimsIn(ui.aims).filter(g => !g.bad)); ui.aims = aimsIn(ui.aims).filter(g => g.bad).map(g => g.line).join('\n'); draw(); const b = $('#aimbox'); b.open = true; if (!ui.aims) $('#aimsay').innerHTML = '<p role="status">Saved. They’re filled in the next time you do them.</p>'; },
   restore: () => { const b = L.readBackup(ui.back); if (b.bad) return; store.restore(b); ui.back = ''; ui.tab = 'day'; go(today()); },
@@ -500,7 +545,7 @@ const DO = {
   copy: async (b, own) => { const w = b.dataset.what, t = own ?? (w === 'day' ? L.dayText(plan(), S.days, ui.date) + (LINK && `\n\nThe full log: ${LINK}`) : w === 'brief' ? `${L.brief(plan(), S.days, today())}\n\n${LINK ? `The full log: ${LINK}` : 'If we agree on new targets, write them one exercise a line under the session’s name, like “Seated row 50 x 10, 10, 10”, so I can paste them into my log.'}` : L.backup(S)); try { await navigator.clipboard.writeText(t); flash(b, 'Copied'); return true; } catch { const a = document.createElement('textarea'); a.value = t; a.rows = 8; a.readOnly = true; a.setAttribute('aria-label', 'Text to copy'); b.after(a); a.focus(); a.select(); flash(b, 'Copy it from here'); } },
 };
 // Every entry is set to empty by name, because a save adds to what is there and never clears it by leaving it out
-const empty = w => ({ from: null, end: null, order: null, ex: Object.fromEntries(Object.keys(w?.ex ?? {}).map(id => [id, null])) });
+const empty = w => ({ from: null, end: null, order: null, swap: null, ex: Object.fromEntries(Object.keys(w?.ex ?? {}).map(id => [id, null])) });
 Object.assign(DO, {
   off: () => { const w = D().work, had = started(), date = ui.date, was = !!D().off; save({ off: true, ...(had ? { work: empty(w) } : {}) }); go(date); if (had) { ui.undo = { say: 'Workout removed.', back: [[date, { work: w, off: was }]] }; draw(); } },
   on: () => { save({ off: false }); ui.lift = ui.date; draw(); scrollTo(0, 0); },
@@ -510,11 +555,11 @@ Object.assign(DO, {
     if (!to || to === from) return say('Pick the day you trained.'); if (to > today()) return say('That day hasn’t come yet.'); if (L.didLift(S.days[to])) return say(`There’s already a workout on ${L.show(to)}.`);
     const old = S.days[to], fits = Object.fromEntries(Object.keys(old?.work?.ex ?? {}).map(id => [id, null]));
     store.save('days/' + to, { work: { ...w, away: !!w.away, ex: { ...fits, ...w.ex } }, off: false }); save({ work: empty(w) }); go(to);
-    ui.undo = { say: `Moved here from ${L.show(from)}.`, back: [[from, { work: w }], [to, { work: { ...empty(w), plan: old?.work?.plan ?? w.plan, mode: old?.work?.mode ?? null, order: old?.work?.order ?? null }, off: !!old?.off }]] }; draw();
+    ui.undo = { say: `Moved here from ${L.show(from)}.`, back: [[from, { work: w }], [to, { work: { ...empty(w), plan: old?.work?.plan ?? w.plan, mode: old?.work?.mode ?? null, order: old?.work?.order ?? null, swap: old?.work?.swap ?? null }, off: !!old?.off }]] }; draw();
   },
   later: b => { const id = b.dataset.id, next = after(id).ex.id, ids = all().map(x => x.ex.id).filter(x => x !== id); ids.splice(ids.indexOf(next) + 1, 0, id); setOrder(ids); ui.open = next; ui.more = null; draw(); $('.open').scrollIntoView({ block: 'center' }); },
   usual: () => { save({ work: { order: { [sessionId()]: null } } }); ui.open = ui.more = null; draw(); },
-  keep: () => { store.save('plan/order', { [sessionId()]: all().map(x => x.ex.id).filter(id => !isExtra(id)) }); draw(); },
+  keep: () => { store.save('plan/order', { [sessionId()]: all().map(x => slotOf(x.ex.id)).filter(id => id !== null) }); draw(); },
   takeoff: b => { const m = ui.chat[b.dataset.i]; for (const x of L.readOff(L.readAnswer(m.text).off, S.days, today())) if (!x.bad) store.save('days/' + x.d, { off: true }); m.saved = { ...m.saved, off: true }; keepChat(); draw(); },
   finish: async b => {
     const s = plan().sessions[sessionId()], n = made(all()), sent = `${s.name}, ${L.show(ui.date, L.DM)}: ${n} ${n === 1 ? 'set' : 'sets'}`;
@@ -588,7 +633,8 @@ const text = k => e => save({ [k]: e.value }), IN = {
   shop: e => { ui.shop = e.value; ui.brand = ''; ui.many = PAGE; try { localStorage.setItem(SHOP, ui.shop); } catch { /* until the app closes */ } $('#brands').innerHTML = ''; hits(); },
   much: e => { ui.eat.n = e.value; nowDraw(); }, measure: e => { const x = ui.eat, g = grams(); x.m = +e.value; x.n = F.measures(x.f)[x.m][1] === 1 ? String(g || 100) : '1'; $('#much').value = x.n; nowDraw(); },
   lab: e => { ui.lab.v[e.dataset.k] = e.value; $('#labsay').hidden = true; }, foodaim: e => { const n = L.num(e.value); store.save('plan/food', { [e.dataset.k]: n > 0 && n < 10000 ? Math.round(n) : null }); $('#sums').innerHTML = sums(); $('#kcalsay').textContent = kcalSay(); },
-  newname: e => { ui.name = e.value; }, addex: e => { if (e.value === NEW) { ui.name ??= ''; draw(); $('#newname').focus({ preventScroll: true }); } else { ui.name = null; const ex = e.value && exOf(e.value); ex ? addEx(ex) : draw(); } }, room: e => { ui.room = e.value; }, q: e => { ui.q = e.value; }, got: e => { ui.got = e.value; },
+  swapex: e => { const id = e.dataset.id; if (e.value === NEW) { ui.swap = id; ui.name ??= ''; draw(); $('#newname').focus({ preventScroll: true }); } else { ui.name = ui.swap = null; const ex = e.value && exOf(e.value); ex ? swapFor(id, ex) : draw(); } },
+  newname: e => { ui.name = e.value; }, addex: e => { if (e.value === NEW) { ui.swap = null; ui.add = true; ui.name ??= ''; draw(); $('#newname').focus({ preventScroll: true }); } else { ui.name = ui.swap = null; const ex = e.value && exOf(e.value); ex ? addEx(ex) : draw(); } }, room: e => { ui.room = e.value; }, q: e => { ui.q = e.value; }, got: e => { ui.got = e.value; },
   paste: e => { ui.paste = e.value; const got = readAll(); $('#read').innerHTML = viewRead(got, got.filter(g => !g.bad)); },
 };
 document.addEventListener('click', e => { const b = e.target.closest('[data-do]'); if (b && !b.disabled) DO[b.dataset.do](b); if (plan() && resting()) { wakeSound(); if (lock === false) lock = null; } });

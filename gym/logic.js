@@ -84,8 +84,10 @@ export function next(ex, sets, count = ex.sets, above = kg => up(ex, kg)) {
 }
 // The target written in the plan counts until the exercise is done again after that plan was written
 export function target(ex, days, session, date, { variant, count = ex.sets, mode = 'full' } = {}) {
+  // One borrowed from another session is measured against the last time anywhere, until it has its own history here
+  if (ex.guest === 'day' || ex.guest && !history(days, ex.id, { before: date, variant, session }).length) session = undefined;
   const prev = last(days, ex, session, date, variant);
-  if (ex.extra) return { sets: prev ? prev.sets.map(s => ({ kg: s.kg ?? null, r: s.r })) : Array.from({ length: count }, () => ({ kg: null, r: ex.lo })), up: false, why: '', prev };
+  if (ex.extra) return { sets: prev ? (ex.slot ? Array.from({ length: count }, (_, i) => prev.sets[i] ?? prev.sets.at(-1)) : prev.sets).map(s => ({ kg: s.kg ?? null, r: s.r })) : Array.from({ length: count }, () => ({ kg: null, r: ex.lo })), up: false, why: '', prev };
   const own = ex.next && !isOther(variant) && !history(days, ex.id, { before: date, variant, session }).some(h => h.date > ex.next.from) && (!variant || !ex.next.v || ex.next.v === variant);
   const fit = l => Array.from({ length: count }, (_, i) => ({ ...(l[i] ?? l.at(-1)) }));
   const above = kg => up(ex, kg, days, variant);
@@ -140,6 +142,30 @@ export const withOrder = (plan, kept) => kept ? { ...plan, sessions: Object.from
 export function withTargets(plan, targets) {
   if (!targets) return plan;
   return { ...plan, sessions: Object.fromEntries(Object.entries(plan.sessions).map(([k, s]) => [k, { ...s, ex: s.ex.map(e => { const t = targets[k]?.[e.id]; return t && goodSets(t.sets) && /^\d{4}-\d\d-\d\d$/.test(t.from) && !(e.next?.from > t.from) ? { ...e, next: t } : e; }) }])) };
+}
+// Exercises you took out ('') or swapped for another: its id, or the name of one of your own. slot is the one whose place it has
+const baseOf = s => s.base ?? s.ex;
+function swapIn(plan, k, list, swaps, guest, stays = () => false) {
+  const own = baseOf(plan.sessions[k]), find = to => { const mine = own.find(e => e.id === to); if (mine) return mine; const e = Object.values(plan.sessions).flatMap(baseOf).find(x => x.id === to) ?? extra(to); return e.id === 'x-' ? null : { ...e, guest }; };
+  const to = e => typeof swaps?.[e.id] === 'string' && swaps[e.id] !== e.id ? swaps[e.id].trim() : null, out = [], has = id => out.some(o => o.id === id) || list.some(o => o.id === id && to(o) === null);
+  for (const e of list) {
+    const t = to(e); if (t === null) { out.push(e); continue; } if (stays(e.id)) out.push(e); const x = t && find(t); if (!x || has(x.id)) continue;
+    const next = plan.hand?.[k]?.[x.id]; out.push({ ...x, ...(x.guest && next && goodSets(next.sets) ? { next } : {}), sets: e.sets, drop: e.drop, dropAll: e.dropAll, slot: e.id, instead: e.name });
+  }
+  return out;
+}
+// The same order with the new ones in the places of the old ones
+const seat = (ids, list) => Array.isArray(ids) ? ids.map(i => list.some(e => e.id === i) ? i : list.find(e => e.slot === i)?.id ?? i) : ids;
+// A session as it was on a day: a change for good counts from the day it was made, so older workouts stay as they were
+export function sessionOn(plan, k, date = '9999') {
+  const s = plan.sessions[k], sw = Object.fromEntries(Object.entries(s.swap ?? {}).filter(([, v]) => typeof v?.to === 'string' && !(v.from > date)).map(([id, v]) => [id, v.to]));
+  const list = swapIn(plan, k, baseOf(s), sw, 'plan'), l = list.length ? list : baseOf(s); return inOrder(l, seat(s.kept, l));
+}
+// And with what was changed on that day only. One with sets in it always stays
+export function dayOn(plan, k, w, date) { const l = swapIn(plan, k, sessionOn(plan, k, date), w?.swap?.[k], 'day', id => doneSets(w?.ex?.[id]).length > 0); return inOrder(l, seat(w?.order?.[k], l)); }
+export function withChanges(plan, { targets, order, swap } = {}) {
+  const p = withTargets(plan, targets), all = { ...p, hand: targets, sessions: Object.fromEntries(Object.entries(p.sessions).map(([k, s]) => [k, { ...s, base: s.ex, kept: order?.[k], swap: swap?.[k] }])) };
+  return { ...all, sessions: Object.fromEntries(Object.entries(all.sessions).map(([k, s]) => [k, { ...s, ex: sessionOn(all, k) }])) };
 }
 // What's wrong with a plan, in words, or '' when it can be used
 export function mistake(p) {
@@ -233,7 +259,8 @@ export function readSets(text, unit) {
 export const extra = name => ({ id: 'x-' + name.toLowerCase().normalize('NFD').replace(/[^a-z0-9]+/g, '-').replace(/^-|-$/g, '').slice(0, 40), name: name[0].toUpperCase() + name.slice(1), sets: 3, lo: 8, hi: 12, extra: true });
 // Anything in the log by its id: from this session, another one, or an extra
 export function byId(plan, session, id, days = {}) {
-  for (const s of [plan.sessions[session], ...Object.values(plan.sessions)]) { const ex = s.ex.find(e => e.id === id); if (ex) return ex; }
+  const s = plan.sessions[session], mine = [...s.ex, ...baseOf(s)].find(e => e.id === id); if (mine) return mine;
+  const other = Object.values(plan.sessions).flatMap(x => [...x.ex, ...baseOf(x)]).find(e => e.id === id); if (other) return { ...other, guest: 'day' };
   const name = Object.values(days).map(d => d?.work?.ex?.[id]?.name).find(Boolean); return name ? { ...extra(name), id } : null;
 }
 // Never a guess: every word has to fit. undefined means "ask".
@@ -282,9 +309,10 @@ export function dayText(plan, days, date, short) {
   if (s && Object.values(w.ex ?? {}).some(x => doneSets(x).length)) {
     const ts = Object.values(w.ex).flatMap(x => doneSets(x).map(q => q.t ?? 0)), mins = w.from ? Math.round((Math.max(...ts) - w.from) / 6e4) : 0, left = [];
     out.push(`${s.name}${w.mode && w.mode !== 'full' ? `, ${MODES[w.mode].toLowerCase()}` : ''}${mins > 4 && mins < 240 ? `, ${mins} min` : ''}`);
-    for (const x of inOrder(s.ex, w.order?.[w.plan])) { const l = w.ex[x.id], sets = doneSets(l); if (sets.length) out.push(`- ${x.name}${named(l.v)}: ${write(sets, x.unit)}${l.note ? `. ${l.note}` : ''}`); else left.push(x.name); }
-    for (const [id, l] of Object.entries(w.ex)) { const x = !s.ex.some(e => e.id === id) && doneSets(l).length && byId(plan, w.plan, id, days); if (x) out.push(`- Extra: ${x.name}${named(l.v)}: ${write(doneSets(l), x.unit)}${l.note ? `. ${l.note}` : ''}`); }
-    if (left.length) out.push(`Not done: ${left.join(', ')}`);
+    const list = dayOn(plan, w.plan, w, date), sw = w.swap?.[w.plan] ?? {}, out0 = sessionOn(plan, w.plan, date).filter(e => typeof sw[e.id] === 'string' && !list.some(x => x.id === e.id || x.slot === e.id));
+    for (const x of list) { const l = w.ex[x.id], sets = doneSets(l); if (sets.length) out.push(`- ${x.name}${named(l.v)}${sw[x.slot] != null ? `, instead of ${x.instead}` : ''}: ${write(sets, x.unit)}${l.note ? `. ${l.note}` : ''}`); else left.push(x.name); }
+    for (const [id, l] of Object.entries(w.ex)) { const x = !list.some(e => e.id === id) && doneSets(l).length && byId(plan, w.plan, id, days); if (x) out.push(`- Extra: ${x.name}${named(l.v)}: ${write(doneSets(l), x.unit)}${l.note ? `. ${l.note}` : ''}`); }
+    if (left.length) out.push(`Not done: ${left.join(', ')}`); if (out0.length) out.push(`Taken out that day: ${out0.map(e => e.name).join(', ')}`);
   }
   if (d.off && out.length === 1 + !!d.kg + !!d.waist + !!d.arm && !d.bjj?.done) { const p = plan.week[dow(date)].do; out.push(`Didn’t train${plan.sessions[p] ? ' (a lifting day in the plan)' : p === 'bjj' ? ' (a BJJ day in the plan)' : ''}`); }
   if (d.bjj?.done) {
