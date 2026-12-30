@@ -1,6 +1,6 @@
 // node tests/unit.mjs — the rules, the text parsing and the importers, on made-up data
 import A from 'node:assert/strict'; import { test } from 'node:test';
-import * as L from '../logic.js'; import * as T from '../text.js'; import * as I from '../import.js'; import { MOVES, STARTERS, MUSCLES, COLOURS } from '../moves.js';
+import * as L from '../logic.js'; import * as T from '../text.js'; import * as I from '../import.js'; import * as F from '../foods.js'; import { MOVES, STARTERS, MUSCLES, COLOURS } from '../moves.js';
 
 const plan = { name: 'Test', week: ['a', '-', 'b', 'class', '-', '-', '-'], days: [
   { id: 'a', name: 'Upper A', colour: 'red', ex: [{ id: 'bench', sets: 3, lo: 6, hi: 8 }, { id: 'cable-row', sets: 3, lo: 8, hi: 12 }, { id: 'db-curl', sets: 2, lo: 10, hi: 12 }, { id: 'plank', sets: 2, lo: 30, hi: 60 }] },
@@ -141,7 +141,35 @@ test('names from Gym log stay as they were, and the library still knows them', (
   const g = { trainingLog: 1, plan: { current: { sessions: { u: { name: 'U', colour: 'blue', ex: [{ id: 'b1', name: 'Barbell bench press', sets: 3, lo: 8, hi: 10 }] } }, week: [{ do: 'u' }, ...Array(6).fill({ do: 'rest' })] } }, days: {} }, r = I.read(JSON.stringify(g)), id = r.plan.days[0].ex[0].id;
   A.equal(id, 'bench'); A.equal(r.moves.bench?.name ?? 'Barbell bench press', 'Barbell bench press'); A.equal(T.find({ ...S(), ...r }, 'bench press')?.id ?? T.find({ ...S(), ...r }, 'bench press')?.m?.id, 'bench');
 });
-test('the made-up data makes sense', async () => { const { sample } = await import('../sample.js'); for (const d of ['2030-03-14', '2027-02-01', '2026-12-28']) { const s = sample(d); A.equal(L.mistake(s.plan), ''); A.ok(!(d in s.days)); const c = L.changes(s, d); A.ok(c.up.length > 3 * c.down.length, d); A.ok(!/undefined|NaN/.test(T.rules(s, d))); } });
+test('the made-up data makes sense', async () => { const { sample } = await import('../sample.js'); for (const d of ['2030-03-14', '2027-02-01', '2026-12-28']) { const s = sample(d); A.equal(L.mistake(s.plan), ''); A.ok(!s.days[d]?.s, 'no training yet today'); const c = L.changes(s, d); A.ok(c.up.length > 3 * c.down.length, d); A.ok(!/undefined|NaN/.test(T.rules(s, d))); } });
 test('every file the app needs is kept offline, and the stamp is fresh', async () => {
   const { files, needed, version, stamped } = await import('./stamp.mjs'); for (const f of needed) A.ok(files.includes(f), `${f} is missing from sw.js`); A.equal(stamped, version, 'files changed: run node tests/stamp.mjs --write');
+});
+
+const egg = F.BASICS.find(f => f.n === 'Egg'), ate = (n, g, t) => { const { aka, ...f } = F.BASICS.find(x => x.n === n); return { ...f, g, ...(t ? { t } : {}) }; };
+test('food: the list is whole and its numbers fit together', () => {
+  A.ok(F.BASICS.length > 170); A.equal(new Set(F.BASICS.map(f => f.id)).size, F.BASICS.length); for (const f of F.BASICS) { A.ok([f.c, f.f, f.p, f.x, f.k].every(v => Number.isFinite(v) && v >= 0), f.n); A.ok(!f.u || (f.u[0] && f.u[1] > 0), f.n); A.equal(F.odd(f), false, `${f.n}: ${F.energy(f)} for ${f.k}`); }
+  A.deepEqual([egg.c, egg.f, egg.p, egg.x, egg.k, egg.u], [.7, 9.5, 12.6, 0, 143, ['egg', 50]]);
+});
+test('food: adding up, unknown fibre, the average', () => {
+  const t = F.total([ate('Egg', 100), { ...ate('Egg', 50), x: null }]); A.equal(Math.round(t.p * 10), 189); A.equal(t.unknown, 1); A.equal(t.x, 0);
+  const d = { '2030-01-10': { food: [ate('Egg', 100)] }, '2030-01-11': { food: [ate('Egg', 200)] } }; A.equal(F.average(S(d), '2030-01-14'), null); d['2030-01-12'] = { food: [ate('Egg', 300)] }; d['2030-01-14'] = { food: [ate('Egg', 900)] }; const a = F.average(S(d), '2030-01-14'); A.equal(a.n, 3); A.equal(Math.round(a.p * 10), 252);
+});
+test('food: search and what is offered again', () => {
+  const s = S({ '2030-01-12': { food: [{ id: 'o:5011038133795', n: 'Egg Protein Pot', b: 'Acme', c: 1, f: 8, p: 11, x: null, k: 120, g: 105 }] } }), n = (q, x = S()) => F.search(x, q).map(f => f.n);
+  A.equal(n('egg')[0], 'Egg'); A.equal(n('egg', s)[0], 'Egg Protein Pot'); A.ok(n('zucchini').includes('Courgette')); A.ok(n('chicken cooked').every(x => /chicken/i.test(x))); A.ok(n('greek yogurt').length === 2); A.ok(n('strawberry')[0] === 'Strawberries' || n('strawberries')[0] === 'Strawberries'); A.deepEqual(n('zzz'), []); A.equal(n('acme', s)[0], 'Egg Protein Pot');
+  A.ok(n('zucchini', S({ '2030-01-12': { food: [ate('Courgette', 200)] } })).includes('Courgette'), 'other names still work once it is logged');
+  const at = (d, h) => +new Date(`${d}T${String(h).padStart(2, '0')}:00:00`), days = {}; for (const d of ['2030-01-10', '2030-01-11', '2030-01-12']) days[d] = { food: [ate('Oats, dry', 80, at(d, 8)), ate('Salmon, cooked', 140, at(d, 20))] };
+  A.equal(F.usual(S(days), '2030-01-14', 8)[0].n, 'Oats, dry'); A.equal(F.usual(S(days), '2030-01-14', 20)[0].n, 'Salmon, cooked'); A.equal(F.usual(S(days), '2030-01-14', 8)[0].last, 80); days['2030-01-14'] = { food: [ate('Oats, dry', 60, at('2030-01-14', 8))] }; A.equal(F.usual(S(days), '2030-01-14', 9)[0].n, 'Salmon, cooked', 'not what you just had');
+});
+test('food: products from the database', () => {
+  const nut = { carbohydrates_100g: 6, fat_100g: 1, proteins_100g: '5.4', 'energy-kcal_100g': 55 }, p = F.product({ code: '5011038133795', product_name: ' Protein Milk ', brands: 'Avonmore, Other', nutriments: nut, serving_quantity: '500', product_quantity_unit: 'ml' });
+  A.deepEqual(p, { id: 'o:5011038133795', n: 'Protein Milk', b: 'Avonmore', c: 6, f: 1, p: 5.4, x: null, u: ['serving', 500], ml: true, k: 55 }); A.equal(F.odd(p), false);
+  A.ok(F.product({ code: '5011038133795', product_name: 'X', nutriments: { fat_100g: 1 } }).short); A.equal(F.product({ code: 'x', nutriments: nut }), null); A.equal(F.product({ code: '5011038133795', product_name: 'Milk', nutriments: { ...nut, 'energy-kcal_100g': undefined, energy_100g: 230 } }).k, 55);
+  A.ok(F.odd({ n: 'Bread', c: 102.75, f: 5.75, p: 24.25, x: 2.75, k: 582 })); A.ok(F.odd({ n: 'Bar', c: 40, f: 10, p: 30, x: 5, k: 90 }));
+});
+test('food: in a backup, in the coach’s text, and nothing bad gets in', () => {
+  const s = S({ '2030-01-12': { food: [ate('Egg', 100, 5), { ...ate('Egg', 50), x: null }] } }, { set: { food: { c: 250, p: 160 } } }), back = I.read(I.backup(s), S()); A.deepEqual(back.days['2030-01-12'].food, s.days['2030-01-12'].food); A.deepEqual(back.set.food, { c: 250, p: 160 });
+  const bad = JSON.parse(I.backup(s)); bad.days['2030-01-12'].food.push({ id: 'b:X', n: 'X', c: 'no', f: 1, p: 1, k: 1, g: 5 }, null, { ...ate('Egg', 50), id: '"><img>' }); A.equal(I.read(JSON.stringify(bad), S()).days['2030-01-12'].food.length, 2);
+  A.match(T.dayText(s, '2030-01-12'), /Ate: carbs 1 g, fat 14 g, protein 19 g, fibre 0 g, 215 kcal \(fibre unknown for 1 food\)/); A.match(T.brief(s, '2030-01-14'), /Daily food targets: carbs 250 g, protein 160 g/);
 });

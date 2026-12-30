@@ -9,9 +9,11 @@ const cleanSets = l => (Array.isArray(l) ? l : []).filter(plain).map(s => ({ kg:
 
 /* ---------- this app's own backup ---------- */
 export const backup = S => JSON.stringify({ topset: 1, saved: L.iso(new Date()), plan: S.plan, set: S.set ?? {}, targets: S.targets ?? {}, moves: S.moves ?? {}, days: S.days });
+const cleanFood = l => (Array.isArray(l) ? l : []).filter(e => plain(e) && /^[bom]:.{1,90}$/.test(e.id) && text(e.n) && n(e.g) && [e.c, e.f, e.p, e.k].every(v => n(v) !== null)).slice(0, 99).map(e => ({ id: e.id, n: text(e.n, 80), ...(e.b ? { b: text(e.b, 40) } : {}), c: e.c, f: e.f, p: e.p, x: n(e.x), k: e.k, ...(Array.isArray(e.u) && text(e.u[0]) && n(e.u[1]) ? { u: [text(e.u[0], 20), e.u[1]] } : {}), ...(e.ml === true ? { ml: true } : {}), g: e.g, ...(n(e.t) ? { t: e.t } : {}) }));
 function cleanDay(x, known) {
+  const ate = cleanFood(x.food);
   const y = {}; for (const k of ['kg', 'waist', 'arm']) if (n(x[k])) y[k] = x[k];
-  if (x.note) y.note = text(x.note, 4000); if (x.off === true) y.off = true;
+  if (x.note) y.note = text(x.note, 4000); if (x.off === true) y.off = true; if (ate.length) y.food = ate;
   if (plain(x.class)) y.class = { taught: text(x.class.taught), stuck: text(x.class.stuck) };
   if (plain(x.s) && okId(String(x.s.day))) {
     const s = x.s, ex = {};
@@ -30,6 +32,7 @@ function cleanSet(s) {
   if (Array.isArray(s.plates) && s.plates.some(pos)) o.plates = s.plates.filter(pos);
   if (typeof s.sound === 'boolean') o.sound = s.sound; if (Array.isArray(s.goal) && s.goal.length === 2 && s.goal.every(pos) && s.goal[0] <= s.goal[1]) o.goal = s.goal;
   if (Number.isInteger(s.weighIns) && s.weighIns > 0 && s.weighIns < 8) o.weighIns = s.weighIns; if (s.className) o.className = text(s.className, 30) || 'Class'; if (Array.isArray(s.gyms)) o.gyms = s.gyms.filter(g => typeof g === 'string' && g).map(g => g.slice(0, 40)).slice(0, 12);
+  if (plain(s.food)) { const g = Object.fromEntries(['c', 'f', 'p', 'x'].filter(k => s.food[k] > 0 && s.food[k] < 2000).map(k => [k, s.food[k]])); if (Object.keys(g).length) o.food = g; }
   for (const k of ['rest', 'bars']) if (plain(s[k])) o[k] = Object.fromEntries(Object.entries(s[k]).filter(([id, v]) => okId(id) && pos(v)));
   return o;
 }

@@ -4,10 +4,11 @@ import * as train from './train.js';
 import * as progress from './progress.js';
 import * as plan from './plan.js';
 import * as coach from './coach.js';
+import * as food from './food.js';
 import * as settings from './settings.js';
 import * as draw from './draw.js';
-const parts = [train, progress, plan, coach, settings], all = k => Object.assign({}, ...parts.map(p => p[k] ?? {})), TABS = [['train', 'Train'], ['progress', 'Progress'], ['plan', 'Plan'], ['coach', 'Coach']];
-const views = { train: train.view, progress: progress.view, plan: plan.view, coach: coach.view }, sheets = all('sheets'), inputs = all('inputs');
+const parts = [train, food, progress, plan, coach, settings], all = k => Object.assign({}, ...parts.map(p => p[k] ?? {})), TABS = [['train', 'Train'], ['food', 'Food'], ['progress', 'Progress'], ['plan', 'Plan'], ['coach', 'Coach']];
+const views = { train: train.view, food: food.view, progress: progress.view, plan: plan.view, coach: coach.view }, sheets = all('sheets'), inputs = all('inputs');
 let ready = false, sorting = null, wait = false, coming = !!window.claude?.use;   // coming: a saved log may still be on its way
 
 /* ---------- drawing ---------- */
@@ -33,6 +34,7 @@ function foot() {
 function shade() { const s = $('main .stage'), c = s && !$('#strip').firstChild ? getComputedStyle(s).backgroundColor : getComputedStyle(document.body).backgroundColor; document.querySelector('meta[name=theme-color]').content = ui.tab === 'train' && document.body.dataset.live === '1' || !S.plan ? c : getComputedStyle(document.body).backgroundColor; }
 let from = null; const sayBox = $('#say');
 function drawSheet(fresh) {
+  if (ui.sheet !== 'scan') food.stopScan();
   const box = $('dialog'), made = ui.sheet && sheets[ui.sheet]?.(); if (!made) { ui.sheet = ''; ui.stack = []; if (box.open) { box.close(); if (from) document.getElementById(from)?.focus({ preventScroll: true }); } from = null; toast(); drawAll(); return; }
   if (!box.open) from = document.activeElement?.id || null; const top = $('#sheetbody')?.scrollTop ?? 0;
   if (fresh) box.last = ''; fill(box, `<header>${ui.stack.length ? `<button class="round" data-do="back" id="sheetback" aria-label="Back">${icon('left')}</button>` : ''}<h2 id="sheettitle" tabindex="-1">${esc(made.title)}</h2><button class="round" data-do="close" id="sheetclose" aria-label="Close">${icon('close')}</button></header><div id="sheetbody">${made.body}</div>`);
@@ -80,7 +82,7 @@ document.addEventListener('input', e => { const f = inputs[e.target.dataset?.in]
 document.addEventListener('focusin', e => { if (e.target.matches?.('.nums input,#bw')) setTimeout(() => { try { e.target.select(); } catch { /* fine */ } }, 0); });
 document.addEventListener('focusout', () => setTimeout(() => { if (wait && !typing()) drawAll(true); }, 200));
 document.addEventListener('keydown', e => {
-  if (e.key === 'Enter' && e.target.matches?.('input')) { if (e.target.id === 'kg') { $('#r')?.focus(); return; } const add = e.target.closest('.add')?.querySelector('button'); if (add) { add.click(); return; } e.target.blur(); }
+  if (e.key === 'Enter' && e.target.matches?.('input')) { const go = food.enter(e.target.id); if (go) { e.preventDefault(); e.target.blur(); go(); return; } if (e.target.id === 'kg') { $('#r')?.focus(); return; } const add = e.target.closest('.add')?.querySelector('button'); if (add) { add.click(); return; } e.target.blur(); }
   const g = e.target.closest?.('.grip'); if (g && /^Arrow(Up|Down)$/.test(e.key)) { e.preventDefault(); const li = g.closest('li'), to = e.key === 'ArrowUp' ? li.previousElementSibling : li.nextElementSibling; if (!to) return; if (e.key === 'ArrowUp') to.before(li); else to.after(li); sorted(li.parentNode); document.getElementById(g.id)?.focus(); }
 });
 $('dialog').addEventListener('cancel', e => { e.preventDefault(); closeSheet(false); });

@@ -1,5 +1,6 @@
 // Words in, words out: typed sessions, pasted plans, what Claude reads and what it answers.
 import * as L from './logic.js';
+import * as F from './foods.js';
 import { MOVES, COLOURS } from './moves.js';
 
 /* ---------- writing ---------- */
@@ -28,6 +29,7 @@ export function dayText(S, date) {
     if (not.length) out.push(`Not done: ${not.join(', ')}`);
   } else if (d.off) out.push('Didn’t train');
   if (d.class) out.push(`${L.settings(S).className}${d.class.taught ? `. Covered: ${d.class.taught}` : ''}${d.class.stuck ? `. Struggled with: ${d.class.stuck}` : ''}`);
+  if (d.food?.length) { const t = F.total(d.food); out.push(`Ate: ${F.KEYS.map(k => `${F.NAMES[k].toLowerCase()} ${Math.round(t[k])} g`).join(', ')}, ${Math.round(t.k)} kcal${t.unknown ? ` (fibre unknown for ${plural(t.unknown, 'food')})` : ''}`); }
   if (d.note) out.push(d.note);
   return out.join('\n');
 }
@@ -40,6 +42,7 @@ export function brief(S, today) {
   const from = L.add(L.monday(today), -21), set = L.settings(S), w = L.weights(S).slice(-4), t = L.trend(S, today), out = [`My training log, ${L.show(from)} to ${L.show(today)}`];
   out.push('', `Plan: ${S.plan.name}. Week: ${S.plan.week.map((x, i) => `${WEEK[i]} ${L.dayOf(S, x)?.name ?? (x === 'class' ? set.className : 'rest')}`).join(', ')}.`, '', planText(S));
   if (set.goal) out.push('', `Goal weight: ${set.goal[0]} to ${set.goal[1]} kg`);
+  if (set.food) out.push('', `Daily food targets: ${F.KEYS.filter(k => set.food[k]).map(k => `${F.NAMES[k].toLowerCase()} ${set.food[k]} g`).join(', ')}`);
   if (w.length) out.push('', 'Average weight per week', ...w.map(x => `- week of ${L.show(x.m)}: ${x.avg} kg (${plural(x.n, 'weigh-in')})`), ...(t ? [`Trend: ${t.rate > 0 ? '+' : ''}${t.rate} kg a week`] : []));
   for (const d of Object.keys(S.days).filter(x => x >= from && x <= today).sort()) { const x = dayText(S, d); if (x.includes('\n')) out.push('', x); }
   out.push('', 'Next targets');
