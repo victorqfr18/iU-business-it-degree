@@ -17,3 +17,7 @@ npm i @anthropic-ai/sdk esbuild
 echo "export { default, APIError, APIUserAbortError, APIConnectionError, AuthenticationError, PermissionDeniedError, RateLimitError, BadRequestError } from '@anthropic-ai/sdk';" > in.js
 npx esbuild in.js --bundle --minify --format=esm --platform=browser --target=safari16 --outfile=anthropic.js
 ```
+
+## BJJ photos
+
+The step-by-step photos in `bjj/` are cut from the US Army's combatives manual, [TC 3-25.150 (March 2017)](https://armypubs.army.mil/), which is approved for public release with unlimited distribution. The captions are written for this app. The Army has nothing to do with it.

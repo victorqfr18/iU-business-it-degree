@@ -5,8 +5,10 @@ import * as L from '../logic.js';
 const root = path.join(path.dirname(fileURLToPath(import.meta.url)), '..'), file = f => path.join(root, f), sw = fs.readFileSync(file('sw.js'), 'utf8');
 const files = [...sw.match(/FILES = \[(.*?)\]/s)[1].matchAll(/'([^']+)'/g)].map(m => m[1]).filter(f => f !== './');
 const hash = crypto.createHash('sha256'); for (const f of files) hash.update(fs.readFileSync(file(f))); const version = hash.digest('hex').slice(0, 10);
-if (process.argv.includes('--stamp')) { fs.writeFileSync(file('sw.js'), sw.replace(/VERSION = '[^']*'/, `VERSION = '${version}'`)); console.log('version', version); process.exit(); }
+const pics = [...sw.match(/PICS = \[(.*?)\]/s)[1].matchAll(/'([^']+)'/g)].map(m => `bjj/${m[1]}.webp`), ph = crypto.createHash('sha256'); for (const f of pics) ph.update(fs.readFileSync(file(f))); const photos = ph.digest('hex').slice(0, 10);
+if (process.argv.includes('--stamp')) { fs.writeFileSync(file('sw.js'), sw.replace(/VERSION = '[^']*'/, `VERSION = '${version}'`).replace(/PHOTOS = '[^']*'/, `PHOTOS = '${photos}'`)); console.log('version', version); process.exit(); }
 A.equal(sw.match(/VERSION = '([^']*)'/)[1], version, 'The files changed: run node tests/run.mjs --stamp, or phones keep the old version');
+A.equal(sw.match(/PHOTOS = '([^']*)'/)[1], photos, 'The photos changed: run node tests/run.mjs --stamp'); A.deepEqual(pics.toSorted(), fs.readdirSync(file('bjj')).map(f => `bjj/${f}`).toSorted());
 for (const m of fs.readFileSync(file('index.html'), 'utf8').matchAll(/(?:src|href)="([^"#]+)"|url\(([^)]+)\)/g)) A.ok(files.includes(m[1] ?? m[2]), `${m[1] ?? m[2]} isn't kept for offline use`);
 
 // A made-up plan
