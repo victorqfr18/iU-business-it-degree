@@ -2,6 +2,7 @@ import * as L from './logic.js';
 import { open, LINK } from './store.js';
 import * as claude from './claude.js';
 import { MOVES, STEPS } from './bjj.js';
+import * as F from './foods.js';
 
 const $ = s => document.querySelector(s), main = $('main');
 const esc = v => String(v ?? '').replace(/[&<>"']/g, c => `&#${c.charCodeAt(0)};`);
@@ -120,6 +121,79 @@ function viewBjj() {
 const addMove = m => { m = m.trim(); if (!m) return; const l = L.moves(D().bjj), all = [...Object.values(MOVES).flat(), ...L.moveLog(S.days).map(x => x.m)], same = all.find(x => x.toLowerCase() === m.toLowerCase()) ?? m; ui.newmove = null; if (!l.some(x => x.m === same)) save({ bjj: { moves: [...l, { m: same, cue: '' }] } }); draw(); };
 // On BJJ days it opens on BJJ, unless there is lifting logged already
 const pickMode = () => { if (ui.tab === 'day' || ui.tab === 'bjj') ui.tab = planned() === 'bjj' && !started() && ui.lift !== ui.date ? 'bjj' : 'day'; };
+/* ---------- food ---------- */
+// The page, and four that take its place: finding a food, how much of it, its label, and the camera
+const SHORT = { c: 'C', f: 'F', p: 'P', x: 'Fi' }, SHOP = 'gym.shop.v1', PAGE = 40;
+let goods = null, scan = null; ui.shop = ''; try { ui.shop = localStorage.getItem(SHOP) ?? ''; } catch { /* any shop */ }
+// The product list is read once, the first time it's needed
+const load = () => goods ??= fetch('products.txt').then(a => { if (!a.ok) throw 0; return a.text(); }).then(t => goods = F.stock(t)).catch(() => { goods = null; ui.noList = true; return null; }).finally(hits);
+const here = () => goods?.lines ? goods : null, aside = () => ui.lab ?? ui.eat ?? ui.scan ?? ui.find ?? null;
+const shut = () => { scan?.stop(); Object.assign(ui, { find: null, eat: null, lab: null, scan: null, net: null, brand: '', again: null }); };
+const four = e => F.KEYS.map(k => `<i>${SHORT[k]} ${e[k] == null ? '?' : F.gram(F.part(e, k))}</i>`).join('');
+const foodRow = (f, id, what, i, plus) => { const e = { ...f, g: f.g ?? f.last ?? f.u?.[1] ?? 100 }; return `<li class="shut"><button data-do="${what}" data-i="${i}" id="${id}"><b>${esc(f.n)}${f.b ? ` <small>${esc(f.b)}</small>` : ''}</b><span>${esc(F.amount(e))}</span><span class="mac">${four(e)}</span></button>${plus ? `<button class="plus" data-do="again" data-i="${i}" id="${id}-p" aria-label="Add ${esc(f.n)}, ${esc(F.amount(e))}">+</button>` : ''}</li>`; };
+const sums = () => { const t = F.total(F.eaten(D())), g = S.plan.food ?? {}; return F.KEYS.map(k => `<div><b>${Math.round(t[k])}${g[k] > 0 ? '' : '<em>g</em>'}</b><span>${F.NAMES[k]}</span>${g[k] > 0 ? `<small>of ${g[k]} g</small><div class="bar"><i style="width:${Math.min(100, t[k] / g[k] * 100)}%"></i></div>` : ''}</div>`).join(''); };
+// From other days: today's own list is right below
+const usualNow = () => { const { [ui.date]: _, ...rest } = S.days, m = F.known(rest); return F.usual(S.days, ui.date, new Date().getHours()).filter(f => m.has(f.id)); };
+const kcalSay = () => { const t = F.total(F.eaten(D())), g = S.plan.food?.k; return `${F.kcal(t.k)}${g > 0 ? ` of ${F.kcal(g)}` : ''} kcal`; };
+function viewFood() {
+  if (ui.lab) return viewLabel(); if (ui.eat) return viewEat(); if (ui.scan) return viewScan(); if (ui.find != null) return viewFind();
+  const list = F.eaten(D()), g = S.plan.food ?? {}, no = F.total(list).unknown, kg = L.latest(S.days, '9999')?.kg, again = ui.again ??= usualNow().slice(0, 5);
+  return `${viewUndo()}<section class="head"><h1>Food</h1><div id="sums" class="sums">${sums()}</div>
+  <details id="goals" ${ui.goals ? 'open' : ''}><summary><span id="kcalsay">${kcalSay()}</span><u>Targets</u></summary><div class="form"><div class="two">${[...F.KEYS, 'k'].map(k => `<label>${k === 'k' ? 'Calories, kcal' : `${F.NAMES[k]}, g`}<input id="aim-${k}" data-in="foodaim" data-k="${k}" inputmode="numeric" autocomplete="off" value="${g[k] ?? ''}"></label>`).join('')}</div><p class="note">Leave one empty to only count it. For building muscle, 1.6 to 2.2 g of protein per kilo of body weight is usual${kg ? `: ${Math.round(kg * 1.6)} to ${Math.round(kg * 2.2)} g for you` : ''}.</p></div></details>
+  <div class="${store.local ? 'add2' : 'form'}"><button class="main" data-do="find">Add food</button>${store.local ? '<button data-do="scan">Scan</button>' : ''}</div></section>
+  ${again.length ? `<section><h2>Again</h2><ul class="foods">${again.map((f, i) => foodRow(f, `u-${i}`, 'usualfood', i, true)).join('')}</ul></section>` : ''}
+  ${list.length ? `<section><h2>${ui.date === today() ? 'Today' : L.show(ui.date, { weekday: 'long' })}</h2><ul class="foods">${list.map((e, i) => foodRow(e, `e-${i}`, 'ate', i)).join('')}</ul>${no ? `<p class="note">Fibre isn’t known for ${no} ${no === 1 ? 'food' : 'foods'}.</p>` : ''}</section>` : again.length ? '' : `<section><p class="note">What you log shows up here, ready to add again with one tap.</p></section>`}`;
+}
+const pickBrand = () => { const [near, far] = here() ? F.brands(goods, ui.shop) : [[], []], o = l => l.map(([b, n]) => `<option value="${esc(b)}" ${b === ui.brand ? 'selected' : ''}>${esc(b)} (${n})</option>`).join(''); return near.length + far.length > 5 ? `<select id="brand" data-in="brand" aria-label="Brand"><option value="">All brands</option>${o(near)}${far.length ? `<optgroup label="Lidl in other countries">${o(far)}</optgroup>` : ''}</select>` : ''; };
+const viewFind = () => `<section class="find"><div class="seek"><input id="find" data-in="find" type="search" enterkeyhint="search" autocomplete="off" autocapitalize="off" autocorrect="off" spellcheck="false" placeholder="Food or brand" aria-label="Food or brand" value="${esc(ui.find)}"><button data-do="unfind">Cancel</button></div>
+  <div class="two" id="shops"><select id="shop" data-in="shop" aria-label="Shop"><option value="">Any shop</option>${Object.entries(F.SHOPS).map(([k, n]) => `<option value="${k}" ${k === ui.shop ? 'selected' : ''}>${n}</option>`).join('')}</select><div id="brands">${ui.shop === 'L' ? pickBrand() : ''}</div></div><div id="hits">${viewHits()}</div></section>`;
+const NET = { off: 'Can’t reach the product database. Check your signal, then try again.', busy: 'The product database is busy. Try again in a minute.' };
+function viewHits() {
+  const q = ui.find.trim(), mine = F.known(S.days), own = ui.shop ? [] : q ? F.search(S.days, q) : F.usual(S.days, ui.date, new Date().getHours()).slice(0, 20), had = new Set(own.map(f => f.id));
+  const lines = here() ? F.find(goods, q, { shop: ui.shop, brand: ui.brand }) : [], list = lines.slice(0, ui.many).map(F.product).map(f => mine.get(f.id) ?? f).filter(f => !had.has(f.id)); for (const f of list) had.add(f.id);
+  const net = ui.net?.q === q ? ui.net : null, more = (net?.list ?? []).filter(f => !had.has(f.id)); ui.hits = [...own, ...list, ...more];
+  const rows = (l, from) => l.length ? `<ul class="foods">${l.map((f, i) => foodRow(f, `f-${i + from}`, 'eat', i + from)).join('')}</ul>` : '';
+  return `${rows([...own, ...list], 0)}${lines.length > ui.many ? `<button class="quiet" data-do="many">Show more</button>` : ''}
+  ${here() ? '' : ui.noList ? '<p class="note">The product list didn’t load. Everyday foods still work.</p><button class="quiet" data-do="reload">Try again</button>' : '<p class="note" role="status">Loading the products…</p>'}
+  ${q && here() && !ui.hits.length ? '<p class="note">Nothing by that name.</p>' : ''}
+  ${more.length ? `<h2>Online</h2>${rows(more, own.length + list.length)}` : ''}
+  ${q.length > 2 && here() && store.local && lines.length <= ui.many ? net?.busy ? '<p class="note" role="status">Searching online…</p>' : net?.bad ? `<p class="warn" role="alert">${NET[net.bad]}</p><button class="quiet" data-do="net">Try again</button>` : net ? more.length ? '' : '<p class="note">Nothing more online.</p>' : '<button class="quiet" data-do="net">Search online</button>' : ''}
+  ${q ? '<button class="quiet" data-do="label">Type it in from the label</button>' : ''}<p class="credit">Products: Open Food Facts, typed in by its users.</p>`;
+}
+function hits() { const h = $('#hits'); if (!h) return; h.innerHTML = viewHits(); const b = $('#brands'); if (ui.shop === 'L' && here() && !b.children.length) b.innerHTML = pickBrand(); }
+// ui.eat: { f: the food, n: how many as typed, m: which measure, i: the entry being changed }
+const choose = (f, i = null) => { ui.lab = ui.scan = null; ui.eat = { f, i, ...F.begin(f) }; draw(); scrollTo(0, 0); };
+const grams = () => { const { f, n, m } = ui.eat, g = (L.num(n) ?? 0) * F.measures(f)[m][1]; return g > 0 && g <= 5000 ? L.round(g, 1) : 0; };
+const nowIn = () => { const e = { ...ui.eat.f, g: grams() }; return `${F.KEYS.map(k => `<div><b>${e[k] == null ? '?' : F.gram(F.part(e, k))}${e[k] == null ? '' : '<em>g</em>'}</b><span>${F.NAMES[k]}</span></div>`).join('')}`; };
+const nowSay = () => `${F.kcal(ui.eat.f.k * grams() / 100)} kcal${F.measures(ui.eat.f)[ui.eat.m][1] === 1 ? '' : ` in ${L.round(grams(), 1)} ${ui.eat.f.ml ? 'ml' : 'g'}`}`;
+function viewEat() {
+  const { f, n, m, i } = ui.eat, ms = F.measures(f);
+  return `<section class="eat"><h2>${esc(f.n)}</h2>${f.b ? `<p class="note">${esc(f.b)}</p>` : ''}
+  <div class="much"><div class="st"><button data-do="much" data-n="-1" aria-label="Less">−</button><input id="much" data-in="much" inputmode="decimal" autocomplete="off" value="${esc(n)}" aria-label="How much"><button data-do="much" data-n="1" aria-label="More">+</button></div>${ms.length > 1 ? `<select id="measure" data-in="measure" aria-label="Measured in">${ms.map(([t], j) => `<option value="${j}" ${j === m ? 'selected' : ''}>${esc(t)}</option>`).join('')}</select>` : `<span>${ms[0][0]}</span>`}</div>
+  <div id="macs" class="sums">${nowIn()}</div><p class="note" id="nowsay">${nowSay()}</p>${F.odd(f) ? '<p class="warn">These numbers don’t add up. Compare them with the label.</p>' : ''}
+  <button class="main" data-do="put" id="put" ${grams() ? '' : 'disabled'}>${i === null ? 'Add' : 'Save'}</button>
+  <div class="ends">${i === null ? '' : '<button class="quiet" data-do="unfood">Remove</button>'}<button class="quiet" data-do="fixfood">Correct the numbers</button><button class="quiet" data-do="uneat">Cancel</button></div></section>`;
+}
+function viewLabel() {
+  const l = ui.lab, u = l.ml ? 'ml' : 'g', box = (k, t, more = '') => `<label>${t}<input id="lab-${k}" data-in="lab" data-k="${k}" inputmode="decimal" autocomplete="off" value="${esc(l.v[k])}" ${more}></label>`;
+  return `<section class="eat"><h2>${l.is ? 'Correct the numbers' : 'From the label'}</h2>${l.id?.startsWith('o:') && !l.is ? '<p class="note">This product isn’t in the list yet. Type its label once and it’s remembered.</p>' : ''}<div class="form"><label>Name<input id="lab-n" data-in="lab" data-k="n" autocomplete="off" maxlength="80" value="${esc(l.v.n)}"></label><p class="note">In 100 ${u}</p>
+  <div class="two">${box('c', 'Carbs, g')}${box('f', 'Fat, g')}${box('p', 'Protein, g')}${box('x', 'Fibre, g', 'placeholder="If it’s there"')}${box('k', 'Calories, kcal', 'placeholder="Worked out"')}${box('u', `One ${esc(l.u?.[0] ?? 'serving')}, ${u}`, 'placeholder="If it helps"')}</div><p class="warn" id="labsay" role="alert" hidden></p><button class="main" data-do="labsave">Next</button><button class="quiet" data-do="unlab">Cancel</button></div></section>`;
+}
+function viewScan() {
+  const s = ui.scan; return `<section class="eat"><h2>Scan</h2>${s.code ? s.bad ? `<p class="warn" role="alert">${NET[s.bad]}</p><div class="form"><button class="main" data-do="recode">Try again</button><button data-do="codelabel">Type it in from the label</button></div>` : `<p class="note" role="status">Looking up ${esc(s.code)}…</p>` : `<video id="cam" playsinline muted></video><p class="note" id="scansay" role="status">Starting the camera…</p>
+  <div class="form"><div class="two new"><label>Number under the barcode<input id="code" inputmode="numeric" autocomplete="off"></label><button data-do="code">Look up</button></div><label>Or a photo of it<input type="file" id="shot" accept="image/*" capture="environment"></label></div>`}<button class="quiet" data-do="unscan">Cancel</button></section>`;
+}
+const scanSay = t => { const e = $('#scansay'); if (e) e.textContent = t; };
+async function camera() { try { scan ??= await import('./scan.js'); } catch { scanSay('The scanner didn’t load. Type the number instead.'); return; } if ($('#cam')) scan.start($('#cam'), scanSay, lookUp); }
+async function lookUp(code) {
+  scan?.stop(); const me = ui.scan = { code }; draw(); const list = await load(), f = F.byCode(S.days, list ?? here(), code); if (ui.scan !== me) return; if (f) return choose(f);
+  try { const n = await F.netCode(code); if (ui.scan !== me) return; if (n && !n.short) return choose(n); label({ id: `o:${code}`, ...n }); } catch (e) { if (ui.scan === me) { me.bad = e.message === 'busy' ? 'busy' : 'off'; draw(); } }
+}
+// A label to type in, or one to correct: is says the food was there already
+const label = (f, is = false, i = null) => { ui.scan = null; ui.lab = { ...f, is, i, v: { n: f.n ?? '', c: f.c ?? '', f: f.f ?? '', p: f.p ?? '', x: f.x ?? '', k: f.k ?? '', u: f.u?.[1] ?? '' } }; draw(); scrollTo(0, 0); };
+const saveFood = list => save({ food: list });
+const eat = (f, g) => { const { last, g: _, t, ...e } = f; saveFood([...F.eaten(D()), { ...e, g, ...(ui.date === today() ? { t: Date.now() } : {}) }]); };
+
 // Closes the session and asks Claude about it. The sets are saved as they're ticked, so this never decides what's kept
 const setsIn = w => Object.values(w?.ex ?? {}).flatMap(L.doneSets), ended = w => !!w?.end && !setsIn(w).some(s => s.t > w.end);
 function viewFinish() {
@@ -152,7 +226,7 @@ const viewData = () => `<section><h2>${store.local ? 'Your data' : 'Moving it'}<
 const CHAT = 'gym.chat.v1'; let can = null, stop = null, soFar = '';
 const keepChat = () => { ui.chat = ui.chat.slice(-24); while (ui.chat[0]?.role === 'assistant') ui.chat.shift(); try { ui.chat.length ? localStorage.setItem(CHAT, JSON.stringify(ui.chat)) : localStorage.removeItem(CHAT); } catch { /* the chat is only a convenience */ } };
 const again = () => room ? 'My gym log as it is now. It replaces any earlier copy in this chat.\n\n' : '';   // the same chat gets it every time
-const rules = () => L.forChat(plan(), S.days, today(), { date: ui.date, k: sessionId() });
+const rules = () => L.forChat(plan(), S.days, today(), { date: ui.date, k: sessionId(), food: S.plan.food });
 // Claude's words are text, never markup: escaped first, then only bold, bullets and paragraphs
 const prose = t => esc(t).replace(/^#+\s*(.+)$/gm, '**$1**').replace(/\*\*([^*\n]+)\*\*/g, '<b>$1</b>').split(/\n{2,}/).map(p => { const l = p.split('\n'), li = /^\s*(?:[-*•]|\d+[.)])\s+/, out = []; for (const x of l) { if (li.test(x)) { if (!Array.isArray(out.at(-1))) out.push([]); out.at(-1).push(x.replace(li, '')); } else if (x.trim()) out.push(x); } return out.map(x => Array.isArray(x) ? `<ul>${x.map(y => `<li>${y}</li>`).join('')}</ul>` : `<p>${x}</p>`).join(''); }).join('');
 const logOf = m => {
@@ -171,7 +245,7 @@ function viewTurn(m, i) {
 const START = ['How did my last session go?', 'Set the targets for my next session', 'Am I on track for my goal weight?'];
 function viewAsk() {
   const cost = ui.chat.reduce((n, m) => n + (m.cost ?? 0), 0);
-  return `<section class="head chat"><h1>Claude</h1>${ui.chat.length ? ui.chat.map(viewTurn).join('') : `<p class="note">Claude sees your plan and the last four weeks. Nothing changes in your log until you save it.</p>${can && !ui.busy ? `<div class="starts">${START.map(q => `<button data-do="ask" data-q="${q}">${q}</button>`).join('')}</div>` : ''}`}
+  return `<section class="head chat"><h1>Claude</h1>${ui.chat.length ? ui.chat.map(viewTurn).join('') : `<p class="note">Claude sees your plan and the last four weeks. Nothing changes in your log until you save it.</p>${can && !ui.busy ? `<div class="starts">${[...START, ...(Object.values(S.days).some(d => F.eaten(d).length) ? ['How was my food this week?'] : [])].map(q => `<button data-do="ask" data-q="${q}">${q}</button>`).join('')}</div>` : ''}`}
   ${ui.busy ? `<div class="it" id="now">${prose(L.readAnswer(soFar).say) || '<p class="note">Thinking…</p>'}</div>` : ''}<p class="warn" id="err" role="alert" ${ui.err ? '' : 'hidden'}>${esc(ui.err)}</p>
   <div class="form"><label>${ui.chat.length ? 'Your reply' : 'Your question'}<textarea id="q" data-in="q" rows="3" placeholder="Or tell it what you did today">${esc(ui.q)}</textarea></label>
   ${ui.sent && can === '' ? `<p role="status">Your session is copied. Paste it in ${where()}, then bring the answer back here.</p>` : ''}${ui.busy ? '<button data-do="halt">Stop</button>' : can === null ? '<button disabled>Connecting to Claude…</button>' : can ? '<button class="main" data-do="ask">Ask</button>' : `<a class="main" id="out" href="${door()}" target="_blank" rel="noopener" data-do="out">${ui.sent ? 'Copy it again and open Claude' : 'Copy it and open Claude'}</a>${ui.sent ? '' : `<p class="note">Your question is copied with your log. Paste it in ${where()}, then bring the answer back here.</p>`}<label>Claude’s answer<textarea id="got" data-in="got" rows="3">${esc(ui.got)}</textarea></label><button data-do="bring">Add the answer</button>`}
@@ -206,6 +280,8 @@ function weeksOf() {
   return out;
 }
 const last = k => Object.keys(S.days).filter(d => S.days[d][k] > 0).sort().slice(-2).reverse().map(d => `${S.days[d][k]} cm on ${L.show(d, L.DM)}`).join(', before that ');
+const viewFoodDays = () => { const ds = Object.keys(S.days).filter(d => F.eaten(S.days[d]).length).sort().reverse(); if (!ds.length) return ''; const l = ds.slice(0, 7).map(d => F.total(F.eaten(S.days[d]))), avg = k => l.reduce((n, t) => n + t[k], 0) / l.length;
+  return `<section><h2>Food</h2><p class="note">${l.length > 1 ? `Average of the last ${l.length} days logged: ${F.kcal(avg('k'))} kcal, ${F.KEYS.map(k => `${F.NAMES[k].toLowerCase()} ${Math.round(avg(k))} g`).join(', ')}` : 'One day logged'}</p><ul class="bjj">${ds.slice(0, 14).map(d => { const t = F.total(F.eaten(S.days[d])); return `<li><button data-do="day" data-to="food" data-d="${d}">${L.show(d, L.DM)}</button><span>${F.kcal(t.k)} kcal<small>${F.KEYS.map(k => `${SHORT[k]} ${Math.round(t[k])}`).join('  ')}</small></span></li>`; }).join('')}</ul></section>`; };
 function viewHistory() {
   const ws = weeksOf(), w = ws.at(-1);
   const now = today(), sl = L.sliding(plan(), S.days, now), tr = L.trend(plan(), S.days, now), n = tr.up.length + tr.same.length + tr.down.length;
@@ -213,7 +289,7 @@ function viewHistory() {
   const extras = [...new Set(Object.values(S.days).flatMap(d => Object.keys(d?.work?.ex ?? {})).filter(id => id.startsWith('x-')))].map(id => L.byId(plan(), Object.keys(plan().sessions)[0], id, S.days)).filter(ex => ex && L.history(S.days, ex.id).length);
   return `<section class="head"><h1>History</h1><button class="main" data-do="copy" data-what="brief">Copy 4 weeks for a new chat</button></section>
   <section><h2>Weight</h2>${ws.length > 1 ? '<div id="chart"><svg role="img" aria-label="Weekly average weight against the goal"></svg><div id="tip" hidden></div></div>' : `<p class="note">${w ? `${w.avg} kg in the week of ${L.show(w.m, L.DM)}. The chart starts with a second week.` : 'No weigh-ins yet.'}</p>`}${last('waist') ? `<p>Waist: ${last('waist')}</p>` : ''}${last('arm') ? `<p>Arm: ${last('arm')}</p>` : ''}</section>
-  ${n ? `<section><h2>Strength</h2><p>Against four weeks ago: ${[[tr.up, 'up'], [tr.same, 'the same'], [tr.down, 'down']].filter(([l]) => l.length).map(([l, w]) => `${l.length} ${w}`).join(', ')}.${tr.down.length && sl.length < 3 ? ` Down: ${esc(tr.down.join(', '))}.` : ''}</p>${sl.length > 2 ? `<p class="warn">${sl.length} lifts went down twice in a row: ${esc(sl.join(', '))}. If sleep or energy is low too, your plan says to deload early.</p>` : ''}</section>` : ''}
+  ${viewFoodDays()}${n ? `<section><h2>Strength</h2><p>Against four weeks ago: ${[[tr.up, 'up'], [tr.same, 'the same'], [tr.down, 'down']].filter(([l]) => l.length).map(([l, w]) => `${l.length} ${w}`).join(', ')}.${tr.down.length && sl.length < 3 ? ` Down: ${esc(tr.down.join(', '))}.` : ''}</p>${sl.length > 2 ? `<p class="warn">${sl.length} lifts went down twice in a row: ${esc(sl.join(', '))}. If sleep or energy is low too, your plan says to deload early.</p>` : ''}</section>` : ''}
   ${[...Object.entries(plan().sessions), ...(extras.length ? [[undefined, { name: 'Extras', ex: extras }]] : [])].map(([k, s]) => `<section><h2>${esc(s.name)}</h2>${s.ex.map(ex => {
     const h = L.history(S.days, ex.id, { session: k, withDeload: true }), one = h[0];
     const rows = h.slice(0, 12).map(r => { const then = h.find(q => q.date < r.date && (q.v ?? '') === (r.v ?? '') && S.days[q.date].work.mode !== 'deload'), c = S.days[r.date].work.mode === 'deload' ? 'deload' : then ? ['lower', 'same', 'better'][L.compare(ex, r.sets, then.sets) + 1] : ''; return `<li><button data-do="day" data-d="${r.date}">${L.show(r.date, L.DM)}</button><span>${esc(L.write(r.sets, ex.unit))}${r.v && r.v !== L.USUAL ? ` <small>${esc(L.machine(r.v))}</small>` : ''}${r.note ? ` <small>${esc(r.note)}</small>` : ''}</span><em class="${c}">${c}</em></li>`; });
@@ -242,18 +318,19 @@ function weighSay() {
 }
 function say() { $('#say').textContent = SAY[S.status]; $('#say').hidden = !SAY[S.status]; }
 function draw() {
+  if (ui.tab === 'food' && ui.scan && !ui.scan.code && $('#cam')) return;   // drawing over the camera would stop it
   if (drag) { held = true; return; }   // never redraw under a finger that is moving an exercise
   const p = plan(), known = p && (S.sure.days || Object.keys(S.days).length || S.status === 'late' || S.status === 'local');
   if (known && !ui.opened) { ui.opened = true; pickMode(); }
   say(); for (const b of document.querySelectorAll('nav button')) b.setAttribute('aria-current', b.dataset.tab === ui.tab ? 'page' : 'false');
-  $('#top').hidden = !known || ui.tab !== 'day' && ui.tab !== 'bjj';
+  $('#top').hidden = !known || !/^(day|bjj|food)$/.test(ui.tab) || ui.tab === 'food' && aside() != null;
   document.querySelector('nav').hidden = !!store?.local && !p;
   if (!known) { main.innerHTML = store?.local && !wrong ? viewStart() : wrong ? `<section class="head"><h1>The plan has a mistake</h1><p>In the plan, ${esc(wrong)}. Your logged sessions are safe. Ask Claude to fix <b>plan/current</b> in this page’s data.</p></section>` : S.sure.plan && !p ? '<section class="head"><h1>No plan yet</h1><p>Ask Claude to add your training plan to this page.</p></section>' : ''; return; }
-  document.body.dataset.c = ui.tab === 'bjj' ? 'bjj' : ui.tab === 'day' && lifting() ? p.sessions[sessionId()].colour : '';
+  document.body.dataset.c = ui.tab === 'bjj' || ui.tab === 'food' ? ui.tab : ui.tab === 'day' && lifting() ? p.sessions[sessionId()].colour : '';
   $('#date').textContent = ui.date === today() ? `Today, ${L.show(ui.date, L.DM)}` : L.show(ui.date); $('#fwd').disabled = ui.date >= today();
   const kg = $('#kg'); if (document.activeElement !== kg) kg.value = D().kg ?? ''; $('#kgsay').textContent = weighSay();
   const f = document.activeElement?.id, sel = [document.activeElement?.selectionStart, document.activeElement?.selectionEnd], y = scrollY, shown = [...document.querySelectorAll('details.hist[open] b')].map(b => b.closest('section').querySelector('h2').textContent + b.textContent);
-  main.innerHTML = ui.tab === 'day' ? viewDay() : ui.tab === 'bjj' ? viewBjj() : ui.tab === 'ask' ? viewAsk() : viewHistory();
+  main.innerHTML = ui.tab === 'day' ? viewDay() : ui.tab === 'bjj' ? viewBjj() : ui.tab === 'food' ? viewFood() : ui.tab === 'ask' ? viewAsk() : viewHistory();
   for (const b of document.querySelectorAll('details.hist b')) if (shown.includes(b.closest('section').querySelector('h2').textContent + b.textContent)) b.closest('details').open = true;
   scrollTo(0, y);
   const e = f && document.getElementById(f); if (e && main.contains(e)) { e.focus({ preventScroll: true }); try { if (sel[0] != null) e.setSelectionRange(...sel); } catch { /* not a text field */ } }
@@ -359,7 +436,7 @@ function saveSets(id, sets, extra = {}) {
   if (!D().work?.from && ui.date === today() && sets.some(s => s.done)) w.from = Date.now();
   save({ work: w, ...(D().off && w.ex[id].sets.some(s => s.done) ? { off: false } : {}) });
 }
-const go = (d, tab) => { ui.date = d > today() ? today() : d; Object.assign(ui, { open: null, more: null, setup: false, paste: '', add: false, name: '', undo: null, move: '', newmove: null }); if (tab) ui.tab = tab; draw(); scrollTo(0, 0); };
+const go = (d, tab) => { ui.date = d > today() ? today() : d; Object.assign(ui, { open: null, more: null, setup: false, paste: '', add: false, name: '', undo: null, move: '', newmove: null }); shut(); if (tab) ui.tab = tab; draw(); scrollTo(0, 0); };
 const flash = (b, t) => { const was = b.textContent; b.textContent = t; setTimeout(() => { if (b.isConnected) b.textContent = was; }, 2500); };
 // A new exercise needs its name in the log before anything can be looked up by its id
 const saveAims = good => { const t = {}; for (const g of good) (t[g.k] ??= {})[g.ex.id] = { from: today(), sets: g.sets.map(s => ({ kg: s.kg ?? null, r: s.r })), why: 'Agreed with Claude.' }; store.save('plan/targets', t); };
@@ -372,7 +449,7 @@ function ticked(id, sets, s) {
   if (s.done && sets.every(q => q.done)) { ui.open = ui.more = null; draw(); const o = $('.lifts .open'); (o ?? $('#finish')).scrollIntoView({ block: o ? 'center' : 'end' }); } else draw();
 }
 const DO = {
-  tab: b => { if (/^(day|bjj)$/.test(b.dataset.tab) && ui.tab === b.dataset.tab && ui.date !== today()) return go(today()); const back = ui.tab !== b.dataset.tab; ui.tab = b.dataset.tab; draw(); const o = $('.open'); if (back) scrollTo(0, 0); if (ui.tab === 'day' && o && started()) o.scrollIntoView({ block: 'center' }); },
+  tab: b => { const sub = ui.tab === 'food' && aside() != null; shut(); if (sub && b.dataset.tab === 'food') { draw(); return scrollTo(0, 0); } if (/^(day|bjj|food)$/.test(b.dataset.tab) && ui.tab === b.dataset.tab && ui.date !== today()) return go(today()); const back = ui.tab !== b.dataset.tab; ui.tab = b.dataset.tab; draw(); const o = $('.open'); if (back) scrollTo(0, 0); if (ui.tab === 'day' && o && started()) o.scrollIntoView({ block: 'center' }); },
   go: b => go(L.shift(ui.date, +b.dataset.n)), day: b => go(b.dataset.d, b.dataset.to ?? 'day'), lift: () => { ui.lift = ui.date; draw(); scrollTo(0, 0); },
   open: b => { ui.open = b.dataset.id; ui.more = null; draw(); $('.open').scrollIntoView({ block: 'nearest' }); },
   rep: b => { const { x, sets } = sheet(b.dataset.id), s = sets[b.dataset.i]; s.r = Math.max(0, (s.r || 0) + +b.dataset.n); ui.open = x.ex.id; saveSets(x.ex.id, sets); draw(); },
@@ -463,7 +540,28 @@ Object.assign(DO, {
   unroom: () => { room = ''; try { localStorage.removeItem(ROOM); } catch { /* nothing kept */ } draw(); },
   key: () => { const k = $('#key').value.trim(); ui.err = claude.setKey(k) ? '' : 'That doesn’t look like a Claude API key. It starts with sk-ant-.'; if (!ui.err) can = 'key'; draw(); scrollTo(0, 0); },
   unkey: () => { claude.setKey(''); can = ''; draw(); },
+  /* food */
+  find: () => { shut(); Object.assign(ui, { find: '', many: PAGE, undo: null }); draw(); scrollTo(0, 0); $('#find').focus({ preventScroll: true }); if (!here()) { ui.noList = false; load(); } },   // in the same tap, or an iPhone keeps the keyboard shut
+  unfind: () => { shut(); draw(); scrollTo(0, 0); }, many: () => { ui.many += PAGE; hits(); }, reload: () => { ui.noList = false; load(); hits(); },
+  net: async () => { const q = ui.find.trim(), me = ui.net = { q, busy: true }; hits(); try { me.list = await F.netFind(q); } catch (e) { me.bad = e.message === 'busy' ? 'busy' : 'off'; } me.busy = false; if (ui.net === me) hits(); },
+  eat: b => { const f = ui.hits[b.dataset.i]; if (f) choose(f); }, usualfood: b => { const f = ui.again?.[b.dataset.i]; if (f) choose(f); },
+  again: b => { const f = ui.again?.[b.dataset.i]; if (!f || Date.now() - tapped < 400) return; tapped = Date.now(); lastTap = ''; eat(f, f.last); draw(); const now = document.getElementById(b.id); if (now) flash(now, '✓'); },
+  ate: b => { const e = F.eaten(D())[b.dataset.i]; if (e) choose({ ...e, last: e.g }, +b.dataset.i); },
+  much: b => { const x = ui.eat; x.n = String(F.step(L.num(x.n) ?? 0, +b.dataset.n, F.measures(x.f)[x.m][1])); $('#much').value = x.n; nowDraw(); },
+  put: () => { const { f, i } = ui.eat, g = grams(); if (!g) return; if (i === null) eat(f, g); else saveFood(F.eaten(D()).map((e, j) => { if (j !== i) return e; const { last, ...n } = f; return { ...n, g, ...(e.t ? { t: e.t } : {}) }; })); shut(); draw(); scrollTo(0, 0); },
+  unfood: () => { const { i } = ui.eat, was = F.eaten(D()), date = ui.date; saveFood(was.filter((_, j) => j !== i)); shut(); ui.undo = { say: `${was[i].n} removed.`, back: [[date, { food: was }]] }; draw(); scrollTo(0, 0); },
+  uneat: () => { if (ui.find == null) shut(); else ui.eat = null; draw(); scrollTo(0, 0); }, fixfood: () => { const { f, i } = ui.eat; label({ ...f, last: grams() || f.last }, true, i); },
+  label: () => { const q = ui.find.trim(); label({ n: q && q[0].toUpperCase() + q.slice(1) }); }, unlab: () => { ui.lab = null; if (!aside()) shut(); draw(); scrollTo(0, 0); },
+  labsave: () => {
+    const { v, is, i, ...l } = ui.lab, o = {}, bad = (k, t) => { const e = $('#labsay'); e.textContent = t; e.hidden = false; $(`#lab-${k}`).focus(); }, n = v.n.trim(); if (!n) return bad('n', 'Give it a name.');
+    for (const k of [...F.KEYS, 'k', 'u']) { const t = String(v[k]).trim(), x = t ? L.num(t) : null; if (t && (x === null || x < 0 || x > (k === 'k' ? 905 : k === 'u' ? 5000 : 100))) return bad(k, k === 'k' ? 'Calories have to be between 0 and 905 in 100 g.' : k === 'u' ? 'That weight can’t be right.' : 'In 100 g there can be 0 to 100 g of it.'); o[k] = x; }
+    if ([o.c, o.f, o.p].every(x => x === null)) return bad('c', 'Type at least one of carbs, fat and protein.'); if ((o.c ?? 0) + (o.f ?? 0) + (o.p ?? 0) + (o.x ?? 0) > 106) return bad('c', 'Together that is more than 100 g. Use the column for 100 g on the label.');
+    const f = { id: l.id ?? `m:${Date.now().toString(36)}`, n, ...(l.b ? { b: l.b } : {}), c: o.c ?? 0, f: o.f ?? 0, p: o.p ?? 0, x: o.x, ...(l.ml ? { ml: true } : {}), ...(o.u ? { u: [l.u?.[0] ?? 'serving', o.u] } : {}), ...(l.q ? { q: l.q } : {}), ...(l.last ? { last: l.last } : {}) }; f.k = o.k ?? Math.round(F.energy(f)); choose(f, i);
+  },
+  scan: () => { shut(); ui.scan = {}; ui.undo = null; draw(); scrollTo(0, 0); camera(); }, unscan: () => { shut(); draw(); scrollTo(0, 0); }, recode: () => lookUp(ui.scan.code), codelabel: () => label({ id: `o:${ui.scan.code}` }),
+  code: () => { const c = $('#code').value.replace(/\D/g, ''); if (!F.isCode(c)) return scanSay('A barcode has 8, 12 or 13 digits.'); lookUp(c); },
 });
+const nowDraw = () => { $('#macs').innerHTML = nowIn(); $('#nowsay').textContent = nowSay(); $('#put').disabled = !grams(); };
 const text = k => e => save({ [k]: e.value }), IN = {
   kg: e => { const n = L.num(e.value); save({ kg: n > 30 && n < 250 ? n : null }); }, tape: e => { const n = L.num(e.value); save({ [e.id]: n > 10 && n < 200 ? n : null }); }, note: text('note'),
   move: e => { ui.move = e.value; }, addmove: e => { if (e.value === NEW) { ui.newmove ??= ''; draw(); $('#newmove').focus({ preventScroll: true }); } else { ui.newmove = null; e.value ? addMove(e.value) : draw(); } }, newmove: e => { ui.newmove = e.value; },
@@ -478,13 +576,26 @@ const text = k => e => save({ [k]: e.value }), IN = {
   v: e => { const id = e.dataset.id, x = pick(id), t = L.target(x.ex, S.days, sessionId(), ui.date, { variant: e.value, count: Math.max(x.count, 1), mode: mode() }); ui.open = ui.more = id; saveSets(id, x.sets.map((s, i) => s.done ? s : { ...(t.sets[i] ?? t.sets.at(-1)), done: false }), { v: e.value }); draw(); if (e.value === L.OTHER) $(`#vn-${id}`)?.focus({ preventScroll: true }); },
   vname: e => { const id = e.dataset.id, x = pick(id); ui.open = ui.more = id; saveSets(id, x.sets, { v: L.nameMachine(x.ex, {}, e.value) }); },
   aims: e => { ui.aims = e.value; $('#aimsay').innerHTML = viewAims(); }, back: e => { ui.back = e.value; $('#backsay').innerHTML = viewBack(); },
+  find: e => { ui.find = e.value; ui.many = PAGE; hits(); if (scrollY) scrollTo(0, 0); }, brand: e => { ui.brand = e.value; ui.many = PAGE; hits(); },
+  shop: e => { ui.shop = e.value; ui.brand = ''; ui.many = PAGE; try { localStorage.setItem(SHOP, ui.shop); } catch { /* until the app closes */ } $('#brands').innerHTML = ''; hits(); },
+  much: e => { ui.eat.n = e.value; nowDraw(); }, measure: e => { const x = ui.eat, g = grams(); x.m = +e.value; x.n = F.measures(x.f)[x.m][1] === 1 ? String(g || 100) : '1'; $('#much').value = x.n; nowDraw(); },
+  lab: e => { ui.lab.v[e.dataset.k] = e.value; $('#labsay').hidden = true; }, foodaim: e => { const n = L.num(e.value); store.save('plan/food', { [e.dataset.k]: n > 0 && n < 10000 ? Math.round(n) : null }); $('#sums').innerHTML = sums(); $('#kcalsay').textContent = kcalSay(); },
   newname: e => { ui.name = e.value; }, room: e => { ui.room = e.value; }, q: e => { ui.q = e.value; }, got: e => { ui.got = e.value; },
   paste: e => { ui.paste = e.value; const got = readAll(); $('#read').innerHTML = viewRead(got, got.filter(g => !g.bad)); },
 };
 document.addEventListener('click', e => { const b = e.target.closest('[data-do]'); if (b && !b.disabled) DO[b.dataset.do](b); if (plan() && resting()) { wakeSound(); if (lock === false) lock = null; } });
 document.addEventListener('input', e => { const f = IN[e.target.dataset.in]; if (f) { f(e.target); live(); } });
-main.addEventListener('toggle', e => { if (e.target.id === 'setup') ui.setup = e.target.open; if (e.target.id === 'add') ui.add = e.target.open; if (e.target.dataset.steps) { if (e.target.open) ui.steps = e.target.dataset.steps; else if (ui.steps === e.target.dataset.steps) ui.steps = null; } if (e.target.id === 'more') { if (e.target.open) ui.more = ui.open = e.target.dataset.id; else if (ui.more === e.target.dataset.id) ui.more = null; } }, true);
-main.addEventListener('focusin', e => { if (/^[wr]-/.test(e.target.id)) e.target.select(); });
+main.addEventListener('toggle', e => { if (e.target.id === 'setup') ui.setup = e.target.open; if (e.target.id === 'add') ui.add = e.target.open; if (e.target.id === 'goals') ui.goals = e.target.open; if (e.target.dataset.steps) { if (e.target.open) ui.steps = e.target.dataset.steps; else if (ui.steps === e.target.dataset.steps) ui.steps = null; } if (e.target.id === 'more') { if (e.target.open) ui.more = ui.open = e.target.dataset.id; else if (ui.more === e.target.dataset.id) ui.more = null; } }, true);
+main.addEventListener('focusin', e => { if (/^[wr]-|^much$|^aim-/.test(e.target.id)) e.target.select(); });
+main.addEventListener('keydown', e => { if (e.key !== 'Enter' || e.isComposing) return; const go = { find: '', much: 'put', code: 'code' }[e.target.id]; if (go == null) return; e.preventDefault(); e.target.blur(); if (go) DO[go](); });
+main.addEventListener('change', async e => { const f = e.target.id === 'shot' && e.target.files[0]; if (!f) return; scan?.stop(); $('#cam').hidden = true; scanSay('Reading the photo…'); let code; try { scan ??= await import('./scan.js'); code = await scan.photo(f); } catch { /* same answer as no barcode */ } if (ui.scan && !ui.scan.code) code ? lookUp(code) : scanSay('There’s no barcode to read in that photo. Get closer, or type the number.'); });
+document.addEventListener('visibilitychange', () => { if (document.hidden) scan?.stop(); else if ($('#cam') && !$('#cam').hidden) camera(); });
+// An iPhone lays its keyboard over the page. What you type in is kept above it, and the page can scroll far enough to see the rest
+const view = window.visualViewport; let kb = 0;
+view?.addEventListener('resize', () => {
+  const h = Math.max(0, Math.round(innerHeight - view.height * view.scale)); if (h === kb) return; const up = h > kb; kb = h; document.body.style.setProperty('--kb', `${kb}px`); const e = document.activeElement; if (!up || !typing() || !main.contains(e)) return;
+  const b = e.getBoundingClientRect(); if (b.bottom > view.offsetTop + view.height - 12 || b.top < view.offsetTop) scrollBy(0, b.top - Math.max(16, (view.height - b.height) / 3));
+});
 main.addEventListener('change', e => {
   if (e.target.dataset.in !== 'vname') return; const id = e.target.dataset.id, date = ui.date, x = pick(id), v = L.nameMachine(x.ex, S.days, e.target.value);
   if (v !== x.v) saveSets(id, x.sets, { v });

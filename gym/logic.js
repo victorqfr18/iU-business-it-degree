@@ -1,6 +1,7 @@
 // The training rules, with no screen and no storage. tests/logic.mjs checks them against the written plan.
 
 /* ---------- dates: always local, always YYYY-MM-DD ---------- */
+import * as F from './foods.js';
 export const iso = d => `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`;
 export const day = s => { const [y, m, d] = s.split('-').map(Number); return new Date(y, m - 1, d, 12); };
 export const shift = (s, n) => { const d = day(s); d.setDate(d.getDate() + n); return iso(d); };
@@ -274,7 +275,7 @@ export function moveLog(days) {
 
 /* ---------- text for Claude ---------- */
 const named = v => v && v !== USUAL ? ` (${v})` : '';
-export function dayText(plan, days, date) {
+export function dayText(plan, days, date, short) {
   const d = days[date] ?? {}, w = d.work, s = plan.sessions[w?.plan], out = [show(date, { weekday: 'long', day: 'numeric', month: 'long' })];
   if (d.kg) out.push(`Weight: ${d.kg} kg`);
   if (d.waist) out.push(`Waist: ${d.waist} cm`); if (d.arm) out.push(`Upper arm, flexed: ${d.arm} cm`);
@@ -290,6 +291,7 @@ export function dayText(plan, days, date) {
     out.push(`BJJ, ${KINDS[kind(d.bjj)].toLowerCase()}`, ...moves(d.bjj).map(x => `- ${x.m}${x.cue.trim() ? `. Cues: ${x.cue.trim()}` : ''}`));
     if (d.bjj.taught?.trim()) out.push(`${kind(d.bjj) === 'open' ? 'Worked on' : 'Learned'}: ${d.bjj.taught.trim()}`); if (d.bjj.stuck?.trim()) out.push(`Struggled with: ${d.bjj.stuck.trim()}`);
   }
+  const food = F.eaten(d); if (food.length) out.push(`Food: ${F.sum(F.total(food))}`, ...(short ? [] : food.map(e => `- ${e.n}${e.b ? ` (${e.b})` : ''}: ${F.amount(e)}`)));
   if (d.note) out.push(d.note);
   return out.join('\n');
 }
@@ -297,7 +299,7 @@ export function dayText(plan, days, date) {
 export function brief(plan, days, date) {
   const from = shift(monday(date), -21), ds = Object.keys(days).filter(d => d >= from && d <= date).sort(), out = [`My training log, ${show(from, DM)} to ${show(date, DM)}`, '', 'Average weight per week'];
   for (let m = from; m <= date; m = shift(m, 7)) { const w = weekWeight(days, m); out.push(`- ${show(m, DM)}: ${w.avg ? `${w.avg} kg (${w.n} ${w.n === 1 ? 'weigh-in' : 'weigh-ins'})` : 'no weigh-ins'}`); }
-  for (const d of ds) { const t = dayText(plan, days, d); if (t.includes('\n')) out.push('', t); }
+  for (const d of ds) { const t = dayText(plan, days, d, true); if (t.includes('\n')) out.push('', t); }
   out.push('', 'Next targets');
   for (const [k, s] of Object.entries(plan.sessions)) out.push(`${s.name}: ${s.ex.map(x => { const v = version(x, days, k, shift(date, 1)), t = target(x, days, k, shift(date, 1), { variant: v }); return `${x.name} ${t.sets[0].kg == null && !x.unit ? (t.prev ? `one pin above ${working(t.prev.sets, x.lo)}` : 'weight to find') : write(t.sets, x.unit)}`; }).join('; ')}`);
   return out.join('\n');
@@ -324,6 +326,7 @@ export function readTargets(plan, days, text) {
 }
 
 /* ---------- talking to Claude ---------- */
+const aims = g => { const l = g ? [...(g.k > 0 ? [`${g.k} kcal`] : []), ...F.KEYS.filter(k => g[k] > 0).map(k => `${F.NAMES[k].toLowerCase()} ${g[k]} g`)] : []; return l.length ? ` My daily targets: ${l.join(', ')}.` : ''; };
 export function forChat(plan, days, date, open) {
   const s = plan.sessions, day = plan.week[dow(open.date)].do, now = (plan.periods ?? []).filter(p => p.to >= date);
   return `You are the coach inside my gym log. My plan and results are below.
@@ -333,7 +336,7 @@ How to answer
 - Use only what is in the log or what I tell you. If something you need isn't there, say so and don't guess.
 - Weights are in kg. Results on different machines can't be compared. In a deload the sets are fewer on purpose. All sets at the top of the range means one step up. A machine's next pin is only known if it is in the log. "(failure)" after a set means I took that set to failure. Without it, I didn't mark it.
 - I also train BJJ. Those days list the techniques, with my own cues.
-- If I mention pain, tell me to leave out what hurts, and to see a doctor or physio if it lasts or is sharp. Don't diagnose.
+${Object.values(days).some(d => F.eaten(d).length) || Object.values(open.food ?? {}).some(Boolean) ? `- Food is what I logged that day. Carbs are without fibre. A day can be incomplete, so don't read a low total as eating little unless I say so.${aims(open.food)}\n` : ''}- If I mention pain, tell me to leave out what hurts, and to see a doctor or physio if it lasts or is sharp. Don't diagnose.
 
 You can't change the log. You can suggest a block, and I tap to save it. Put it at the very end, one exercise a line, with the exercise names exactly as in the plan and the session's name on the first line. Leave out what doesn't change.
 For new targets, when I ask for them or agree to them:
@@ -381,7 +384,7 @@ export function readBackup(text) {
   for (const [date, x] of Object.entries(d.days ?? {})) {
     if (!/^\d{4}-\d\d-\d\d$/.test(date) || !plain(x)) continue;
     const y = { ...x, kg: n(x.kg), waist: n(x.waist), arm: n(x.arm) };
-    const w = v => typeof v === 'string' ? v : null; if (x.bjj != null) y.bjj = plain(x.bjj) ? { done: x.bjj.done === true, kind: kind(x.bjj), taught: w(x.bjj.taught), stuck: w(x.bjj.stuck), moves: moves(x.bjj) } : null;
+    const w = v => typeof v === 'string' ? v : null; if (x.bjj != null) y.bjj = plain(x.bjj) ? { done: x.bjj.done === true, kind: kind(x.bjj), taught: w(x.bjj.taught), stuck: w(x.bjj.stuck), moves: moves(x.bjj) } : null; if (x.food != null) y.food = F.eaten(x);
     if (plain(x.work)) y.work = { ...x.work, ex: Object.fromEntries(Object.entries(x.work.ex ?? {}).filter(([id, e]) => /^[\w-]+$/.test(id) && (e === null || plain(e))).map(([id, e]) => [id, e && { ...e, ...(e.sets ? { sets: e.sets.map(s => ({ kg: n(s.kg), r: n(s.r) ?? 0, done: !!s.done, ...(n(s.t) ? { t: s.t } : {}), ...(s.fail === true ? { fail: true } : {}) })) } : {}) }])) };
     if (y.work?.plan && !d.plan.current.sessions[y.work.plan]) continue;
     days[date] = y;
