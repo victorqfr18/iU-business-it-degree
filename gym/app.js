@@ -7,7 +7,7 @@ import * as F from './foods.js';
 const $ = s => document.querySelector(s), main = $('main');
 const esc = v => String(v ?? '').replace(/[&<>"']/g, c => `&#${c.charCodeAt(0)};`);
 const today = () => L.iso(new Date());
-let S = { plan: {}, days: {}, sure: {}, status: 'ok' }, ui = { tab: 'day', date: today(), at: today(), pick: {}, open: null, more: null, setup: false, paste: '', lift: null, add: false, name: '', aims: '', back: '', q: '', chat: [], err: '', busy: false, asked: '', got: '', undo: null, move: '' }, store, held = false;
+let S = { plan: {}, days: {}, sure: {}, status: 'ok' }, ui = { tab: 'day', date: today(), at: today(), pick: {}, open: null, more: null, setup: false, paste: '', lift: null, add: false, name: null, aims: '', back: '', q: '', chat: [], err: '', busy: false, asked: '', got: '', undo: null, move: '' }, store, held = false;
 
 let read = {}, planNow = null, wrong = '';
 // The plan with the targets set by hand, worked out once for each change
@@ -59,9 +59,19 @@ function viewLift() {
     ${viewPaste()}${started() ? viewFix() : ''}</div></details>
   <p class="note">${esc(mode() === 'deload' ? 'Same weights, a third fewer sets, stop 3 reps short.' : mode() === 'ill' ? 'Same weights, one set fewer, stop 2–3 reps short.' : s.cue)}${out.length ? ` Left out: ${esc(out.map(x => x.ex.name.toLowerCase()).join(', '))}.` : ''}${!started() && prev ? ` Last session: ${esc(plan().sessions[prev.plan].name)}, ${L.show(prev.date)}.` : ''}</p>${started() ? '' : skip()}</section>
   <ol class="lifts">${list.filter(x => x.count).map(x => x.ex.id === openId ? viewOpen(x) : `<li class="shut ${x.full ? 'full' : ''}" id="l-${x.ex.id}"><button data-do="open" data-id="${x.ex.id}"><b>${esc(x.ex.name)}</b><span>${esc(x.done.length ? L.write(x.done, x.ex.unit) : goal(x))}${x.full ? verdict(x) : ''}</span></button>${grip(x.ex)}</li>`).join('')}</ol>${viewOrder(list, s)}
-  <details id="add" class="more" ${ui.add ? 'open' : ''}><summary>Add an exercise</summary><div class="form"><label>Name<input id="newname" data-in="newname" list="names" autocomplete="off" value="${esc(ui.name)}"></label><datalist id="names">${known(id).map(n => `<option value="${esc(n)}">`).join('')}</datalist><button data-do="addex">Add</button></div></details>`;
+  <details id="add" class="more" ${ui.add ? 'open' : ''}><summary>Add an exercise</summary><div class="form">${pickEx(id)}</div></details>`;
 }
-const known = id => { const mine = plan().sessions[id].ex.map(e => e.name), own = Object.values(S.days).flatMap(d => Object.values(d?.work?.ex ?? {})).map(e => e?.name).filter(Boolean); return [...new Set([...own, ...Object.values(plan().sessions).flatMap(s => s.ex.map(e => e.name))])].filter(n => !mine.includes(n)); };
+// Everything you train on other days, and what you added yourself before. Each is there once, and not when it's on today's page already
+const pickEx = id => {
+  const has = new Set(all().map(x => x.ex.id)), left = l => l.filter(e => !has.has(e.id) && has.add(e.id)).map(e => `<option value="${esc(e.id)}">${esc(e.name)}</option>`).join('');
+  const own = [...new Set(Object.values(S.days).flatMap(d => Object.entries(d?.work?.ex ?? {})).filter(([k, e]) => k.startsWith('x-') && e?.name).map(([k]) => k))].map(exOf).filter(Boolean).sort((a, b) => a.name.localeCompare(b.name, 'en'));
+  const groups = [...Object.entries(plan().sessions).filter(([k]) => k !== id).map(([, s]) => [s.name, left(s.ex)]), ['Added before', left(own)]].filter(([, l]) => l);
+  return `<label>Exercise<select id="addex" data-in="addex"><option value="">Pick one</option>${groups.map(([n, l]) => `<optgroup label="${esc(n)}">${l}</optgroup>`).join('')}<option ${ui.name == null ? '' : 'selected'}>${NEW}</option></select></label>${ui.name == null ? '' : `<div class="two new"><label>What is it called?<input id="newname" data-in="newname" autocomplete="off" maxlength="60" value="${esc(ui.name)}"></label><button data-do="addex">Add</button></div>`}`;
+};
+const addEx = ex => {
+  if (isExtra(ex.id) && !D().work?.ex?.[ex.id]?.sets) { if (ex.extra) begin(ex); saveSets(ex.id, exercise(ex).sets, ex.extra ? { name: ex.name } : {}); }
+  Object.assign(ui, { open: ex.id, more: null, add: false, name: null }); draw(); $('.open')?.scrollIntoView({ block: 'center' });
+};
 const verdict = x => L.compare(x.ex, x.done, x.t.prev?.sets) === 1 && mode() !== 'deload' ? ' <em>better</em>' : '';
 const machines = ({ ex, v }) => { const l = L.versions(ex), mine = L.others(S.days, ex.id); return [...new Set([...l.filter(n => n !== L.OTHER), ...(L.isOther(v) && v !== L.OTHER ? [v] : []), ...mine, ...l.filter(n => n === L.OTHER)])]; };
 // Its name can be typed or corrected until it has been used on another day. Then it's picked from the list
@@ -436,7 +446,7 @@ function saveSets(id, sets, extra = {}) {
   if (!D().work?.from && ui.date === today() && sets.some(s => s.done)) w.from = Date.now();
   save({ work: w, ...(D().off && w.ex[id].sets.some(s => s.done) ? { off: false } : {}) });
 }
-const go = (d, tab) => { ui.date = d > today() ? today() : d; Object.assign(ui, { open: null, more: null, setup: false, paste: '', add: false, name: '', undo: null, move: '', newmove: null }); shut(); if (tab) ui.tab = tab; draw(); scrollTo(0, 0); };
+const go = (d, tab) => { ui.date = d > today() ? today() : d; Object.assign(ui, { open: null, more: null, setup: false, paste: '', add: false, name: null, undo: null, move: '', newmove: null }); shut(); if (tab) ui.tab = tab; draw(); scrollTo(0, 0); };
 const flash = (b, t) => { const was = b.textContent; b.textContent = t; setTimeout(() => { if (b.isConnected) b.textContent = was; }, 2500); };
 // A new exercise needs its name in the log before anything can be looked up by its id
 const saveAims = good => { const t = {}; for (const g of good) (t[g.k] ??= {})[g.ex.id] = { from: today(), sets: g.sets.map(s => ({ kg: s.kg ?? null, r: s.r })), why: 'Agreed with Claude.' }; store.save('plan/targets', t); };
@@ -474,11 +484,9 @@ const DO = {
   addset: b => { const { x, sets } = sheet(b.dataset.id), l = sets.at(-1); sets.push({ kg: l?.kg ?? null, r: l?.r ?? x.ex.lo, done: false }); ui.open = x.ex.id; saveSets(x.ex.id, sets); draw(); },
   dropset: b => { const { x, sets } = sheet(b.dataset.id); sets.pop(); ui.open = x.ex.id; saveSets(x.ex.id, sets); draw(); },
   addex: () => {
-    const n = ui.name.trim(); if (!n) { $('#newname').focus(); return; }
+    const n = (ui.name ?? '').trim(); if (!n) { $('#newname').focus(); return; }
     // A name from the list is that exercise; anything else is new
-    const ex = Object.values(plan().sessions).flatMap(s => s.ex).find(e => e.name.toLowerCase() === n.toLowerCase()) ?? L.extra(n); if (ex.id === 'x-') return;
-    if (isExtra(ex.id) && !D().work?.ex?.[ex.id]?.sets) { if (ex.extra) begin(ex); saveSets(ex.id, exercise(ex).sets, ex.extra ? { name: ex.name } : {}); }
-    Object.assign(ui, { open: ex.id, more: null, add: false, name: '' }); draw(); $('.open')?.scrollIntoView({ block: 'center' });
+    const ex = Object.values(plan().sessions).flatMap(s => s.ex).find(e => e.name.toLowerCase() === n.toLowerCase()) ?? L.extra(n); if (ex.id !== 'x-') addEx(ex);
   },
   dropex: b => { save({ work: { ex: { [b.dataset.id]: null } } }); ui.open = ui.more = null; draw(); },
   paste: () => { const read = readAll(); saveRead(read.filter(g => !g.bad)); ui.paste = read.filter(g => g.bad).map(g => g.line).join('\n'); ui.setup = !!ui.paste; draw(); scrollTo(0, 0); },
@@ -580,7 +588,7 @@ const text = k => e => save({ [k]: e.value }), IN = {
   shop: e => { ui.shop = e.value; ui.brand = ''; ui.many = PAGE; try { localStorage.setItem(SHOP, ui.shop); } catch { /* until the app closes */ } $('#brands').innerHTML = ''; hits(); },
   much: e => { ui.eat.n = e.value; nowDraw(); }, measure: e => { const x = ui.eat, g = grams(); x.m = +e.value; x.n = F.measures(x.f)[x.m][1] === 1 ? String(g || 100) : '1'; $('#much').value = x.n; nowDraw(); },
   lab: e => { ui.lab.v[e.dataset.k] = e.value; $('#labsay').hidden = true; }, foodaim: e => { const n = L.num(e.value); store.save('plan/food', { [e.dataset.k]: n > 0 && n < 10000 ? Math.round(n) : null }); $('#sums').innerHTML = sums(); $('#kcalsay').textContent = kcalSay(); },
-  newname: e => { ui.name = e.value; }, room: e => { ui.room = e.value; }, q: e => { ui.q = e.value; }, got: e => { ui.got = e.value; },
+  newname: e => { ui.name = e.value; }, addex: e => { if (e.value === NEW) { ui.name ??= ''; draw(); $('#newname').focus({ preventScroll: true }); } else { ui.name = null; const ex = e.value && exOf(e.value); ex ? addEx(ex) : draw(); } }, room: e => { ui.room = e.value; }, q: e => { ui.q = e.value; }, got: e => { ui.got = e.value; },
   paste: e => { ui.paste = e.value; const got = readAll(); $('#read').innerHTML = viewRead(got, got.filter(g => !g.bad)); },
 };
 document.addEventListener('click', e => { const b = e.target.closest('[data-do]'); if (b && !b.disabled) DO[b.dataset.do](b); if (plan() && resting()) { wakeSound(); if (lock === false) lock = null; } });

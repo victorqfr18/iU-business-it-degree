@@ -1,5 +1,5 @@
 // Keeps the app on the phone, so it opens without a signal. VERSION is the hash of the files: node tests/run.mjs --stamp
-const VERSION = 'b5cf975227', FILES = ['./', 'index.html', 'app.js', 'logic.js', 'bjj.js', 'foods.js', 'scan.js', 'store.js', 'claude.js', 'archivo.woff2', 'manifest.webmanifest', 'icons/icon-180.png', 'icons/icon-192.png', 'icons/icon-512.png'];
+const VERSION = 'c96e79e432', FILES = ['./', 'index.html', 'app.js', 'logic.js', 'bjj.js', 'foods.js', 'scan.js', 'store.js', 'claude.js', 'archivo.woff2', 'manifest.webmanifest', 'icons/icon-180.png', 'icons/icon-192.png', 'icons/icon-512.png'];
 const NAME = 'gymlog-' + VERSION;
 // The BJJ photos hardly change, so they keep a cache of their own and an update doesn't fetch them again
 const PHOTOS = '22da59a388', PICS = ['double-leg', 'single-leg', 'hip-throw', 'closed-guard', 'scissor-sweep', 'hip-bump', 'elevator-sweep', 'open-guard', 'stack-pass', 'knee-slice', 'half-guard-pass', 'mount', 'side-control', 'knee-on-belly', 'back-control', 'armbar-guard', 'armbar-mount', 'triangle', 'kimura', 'americana', 'guillotine', 'rear-naked-choke', 'cross-collar', 'ankle-lock', 'bridge-roll', 'elbow-escape', 'side-escape', 'back-escape', 'stand-up'].map(f => `bjj/${f}.webp`), ALBUM = 'gymphotos-' + PHOTOS;
